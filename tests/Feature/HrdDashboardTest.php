@@ -2,8 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Models\Role;
+use App\Models\CareerOpening;
 use App\Models\InternshipRegistration;
+use App\Models\Role;
 use App\Models\StaffRegistration;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -28,12 +29,14 @@ class HrdDashboardTest extends TestCase
         DB::purge('sqlite');
         DB::setDefaultConnection('sqlite');
         Artisan::call('migrate', ['--force' => true]);
-        Schema::create('activity_logs', function (Blueprint $table): void {
-            $table->id();
-            $table->unsignedBigInteger('user_id')->nullable();
-            $table->text('activity');
-            $table->string('ip_address', 45)->nullable();
-        });
+        if (! Schema::hasTable('activity_logs')) {
+            Schema::create('activity_logs', function (Blueprint $table): void {
+                $table->id();
+                $table->unsignedBigInteger('user_id')->nullable();
+                $table->text('activity');
+                $table->string('ip_address', 45)->nullable();
+            });
+        }
         Schema::create('certificates', function (Blueprint $table): void {
             $table->id();
             $table->unsignedBigInteger('internship_registration_id')->unique();
@@ -44,6 +47,50 @@ class HrdDashboardTest extends TestCase
             $table->timestamps();
         });
         Auth::forgetGuards();
+    }
+
+    public function test_hrd_dashboard_renders_career_opening_management_views(): void
+    {
+        $this->actingAs($this->createUser('HRD'));
+
+        $this->get(route('hrd.dashboard'))
+            ->assertOk()
+            ->assertSeeText('Manajemen Lowongan Kerja')
+            ->assertSeeText('Manajemen Lowongan Magang/PKL')
+            ->assertSee('id="view-career-openings"', false)
+            ->assertSee('id="view-internship-openings"', false)
+            ->assertSee('Tambah Lowongan');
+    }
+
+    public function test_hrd_can_add_a_professional_opening_from_the_dashboard_form(): void
+    {
+        $this->actingAs($this->createUser('HRD'))
+            ->post(route('hrd.openings.store', ['type' => 'professional']), [
+                'title' => 'Analis Data',
+                'location' => 'Surabaya',
+                'work_system' => 'Work From Office (WFO)',
+                'education' => 'Minimal S1',
+                'qualifications' => 'Menguasai analisis data.',
+                'description' => 'Menganalisis data operasional.',
+                'benefits' => 'Asuransi dan pelatihan.',
+                'status' => 'open',
+            ])
+            ->assertRedirect(route('hrd.dashboard').'#career-openings')
+            ->assertSessionHas('hrd_opening_saved', true);
+
+        $opening = CareerOpening::query()->where('title', 'Analis Data')->firstOrFail();
+        $this->assertSame('professional', $opening->type);
+        $this->assertStringStartsWith('professional-analis-data-', $opening->opening_key);
+    }
+
+    public function test_invalid_internship_opening_returns_to_its_tab_with_errors(): void
+    {
+        $this->actingAs($this->createUser('HRD'))
+            ->post(route('hrd.openings.store', ['type' => 'internship']), [
+                'title' => 'Frontend Developer',
+            ])
+            ->assertRedirect(route('hrd.dashboard').'#internship-openings')
+            ->assertSessionHasErrors(['major', 'location', 'work_system', 'education', 'qualifications', 'description', 'benefits', 'duration', 'status']);
     }
 
     public function test_hrd_user_can_render_the_dashboard_with_live_sections(): void

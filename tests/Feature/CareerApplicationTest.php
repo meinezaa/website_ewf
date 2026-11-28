@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\CareerApplicationController;
+use App\Models\CareerOpening;
 use App\Models\InternshipRegistration;
 use App\Models\Role;
 use App\Models\StaffRegistration;
@@ -23,6 +24,111 @@ class CareerApplicationTest extends TestCase
         $this->assertFalse(Schema::hasTable('career_applications'));
         $this->assertTrue(Schema::hasTable('staff_registrations'));
         $this->assertTrue(Schema::hasTable('internship_registrations'));
+    }
+
+    public function test_hrd_managed_opening_is_displayed_and_accepts_applications(): void
+    {
+        Storage::fake('private');
+        $opening = $this->professionalOpening('professional-content-writer-abc123');
+        $applicant = $this->applicant();
+
+        $this->actingAs($applicant)
+            ->get(route('karir'))
+            ->assertOk()
+            ->assertSeeText('Penulis Konten')
+            ->assertSee('data-job-id="'.$opening->opening_key.'"', false)
+            ->assertSee('#job/'.$opening->opening_key);
+
+        $this->post(route('karir.apply.store', ['selectedJobId' => $opening->opening_key]), [
+            'job_id' => $opening->opening_key,
+            'full_name' => 'Indira Prastika',
+            'email' => 'indira@example.test',
+            'phone' => '+628123456789',
+            'location' => 'Jakarta',
+            'date_of_birth' => '2002-05-10',
+            'cv' => UploadedFile::fake()->create('cv.pdf', 120, 'application/pdf'),
+            'privacy_consent' => '1',
+        ])->assertRedirect(route('karir'))
+            ->assertSessionHas('application_submitted', true);
+
+        $this->assertDatabaseHas('staff_registrations', [
+            'email' => 'indira@example.test',
+            'job_id' => $opening->opening_key,
+            'job_title' => 'Penulis Konten',
+        ]);
+    }
+
+    public function test_closed_hrd_managed_opening_cannot_receive_applications(): void
+    {
+        $opening = $this->professionalOpening('professional-content-writer-closed', 'closed');
+
+        $this->actingAs($this->applicant())
+            ->post(route('karir.apply.store', ['selectedJobId' => $opening->opening_key]), [
+                'job_id' => $opening->opening_key,
+            ])
+            ->assertSessionHasErrors('job_id');
+
+        $this->assertDatabaseCount('staff_registrations', 0);
+    }
+
+    public function test_hrd_managed_internship_opening_is_displayed_and_accepts_applications(): void
+    {
+        Storage::fake('private');
+        $opening = CareerOpening::create([
+            'opening_key' => 'internship-informatika-frontend-abc123',
+            'type' => 'internship',
+            'title' => 'Frontend Developer',
+            'category' => 'teknologi',
+            'major' => 'Informatika',
+            'location' => 'Surabaya',
+            'work_system' => 'Work From Office (WFO)',
+            'education' => 'Mahasiswa S1',
+            'qualifications' => 'Memahami dasar pengembangan web.',
+            'description' => 'Membantu tim mengembangkan antarmuka web.',
+            'benefits' => 'Mentorship dan sertifikat.',
+            'duration' => '3 bulan',
+            'status' => 'open',
+        ]);
+        $applicant = $this->applicant();
+
+        $this->actingAs($applicant)
+            ->get(route('karir'))
+            ->assertOk()
+            ->assertSeeText('Informatika')
+            ->assertSee('data-job-id="'.$opening->opening_key.'"', false);
+
+        $this->post(route('karir.apply.store', ['selectedJobId' => $opening->opening_key]), [
+            'job_id' => $opening->opening_key,
+            'full_name' => 'Indira Prastika',
+            'email' => 'indira@example.test',
+            'phone' => '+628123456789',
+            'location' => 'Jakarta',
+            'date_of_birth' => '2002-05-10',
+            'education' => [[
+                'level' => 'S1',
+                'institution' => 'Universitas Contoh',
+                'major' => 'Informatika',
+                'status' => 'Sedang berlangsung',
+                'start_year' => (string) (now()->year - 2),
+                'completion_year' => (string) (now()->year + 1),
+            ]],
+            'registration_type' => 'Magang / Internship',
+            'internship_major' => 'Informatika',
+            'target_position' => 'Frontend Developer',
+            'internship_start_period' => today()->toDateString(),
+            'internship_end_period' => today()->addMonths(3)->toDateString(),
+            'cv' => UploadedFile::fake()->create('cv.pdf', 120, 'application/pdf'),
+            'privacy_consent' => '1',
+        ])->assertRedirect(route('karir'))
+            ->assertSessionHas('application_submitted', true);
+
+        $this->assertDatabaseHas('internship_registrations', [
+            'email' => 'indira@example.test',
+            'job_id' => $opening->opening_key,
+            'job_title' => 'Frontend Developer',
+            'internship_major' => 'Informatika',
+            'target_position' => 'Frontend Developer',
+        ]);
     }
 
     public function test_hrd_approval_updates_career_tracking_and_enables_loa_download(): void
@@ -299,6 +405,7 @@ class CareerApplicationTest extends TestCase
             'phone' => '+628123456781',
             'job_id' => 'internship-2',
         ]);
+        $this->internshipOpening('internship-2', 'Magang IT (Teknologi Informasi)', 'Sistem Informasi');
 
         $this->get(route('karir'))
             ->assertOk()
@@ -1045,12 +1152,10 @@ class CareerApplicationTest extends TestCase
             ->assertSeeText('Driver')
             ->assertSeeText('Staf')
             ->assertSeeText('Lowongan kerja dibuka: OB, Resepsionis, Asisten WPB, Driver, Staf.')
-            ->assertSeeText('Program Magang & PKL dibuka: Administrasi, Marketing, IT (Teknologi Informasi), Desain Grafis & Kreatif, Operasional.')
-            ->assertSee('<h4>Administrasi</h4>', false)
-            ->assertSee('<h4>Marketing</h4>', false)
-            ->assertSee('<h4>IT (Teknologi Informasi)</h4>', false)
-            ->assertSee('<h4>Desain Grafis &amp; Kreatif</h4>', false)
-            ->assertSee('<h4>Operasional</h4>', false)
+            ->assertSeeText('Program Magang & PKL dibuka:')
+            ->assertSee('<h4>Administrasi Bisnis</h4>', false)
+            ->assertSee('<h4>Informatika</h4>', false)
+            ->assertSee('<h4>Sistem Informasi</h4>', false)
             ->assertSee('Mendukung pembuatan materi promosi untuk kebutuhan pemasaran.', false)
             ->assertSee('Membantu pemeriksaan dan pemeliharaan perangkat komputer.', false)
             ->assertSee('Membantu membuat desain konten untuk media sosial perusahaan.', false)
@@ -1072,9 +1177,9 @@ class CareerApplicationTest extends TestCase
             ->assertSeeText('Pilih Jurusan & Bidang Magang')
             ->assertSeeText('Sistem Informasi')
             ->assertSeeText('Business Analyst')
-            ->assertSee('id="internshipField0" data-internship-field', false)
+            ->assertSee('data-internship-field required', false)
             ->assertSee('<option value="" selected disabled hidden>Pilih bidang</option>', false)
-            ->assertSee('<option value="Business Analyst" data-job-id="internship-2">Business Analyst</option>', false)
+            ->assertSee('value="Business Analyst" data-job-id="internship-program-', false)
             ->assertSee('data-internship-apply data-major="Sistem Informasi"', false)
             ->assertSeeText('Administrasi Bisnis')
             ->assertSeeText('Manajemen Proyek')
@@ -1103,7 +1208,7 @@ class CareerApplicationTest extends TestCase
             ->assertSee('href="#jobs?type=profesional"', false)
             ->assertSee('href="#jobs?type=magang"', false)
             ->assertSee('href="#job/professional-0"', false)
-            ->assertSee('href="#job/internship-0"', false)
+            ->assertSee('href="#job/internship-program-', false)
             ->assertSeeText('Nama posisi (A–Z)')
             ->assertSeeText('Postingan terbaru')
             ->assertSeeText('Postingan terlama')
@@ -1133,7 +1238,7 @@ class CareerApplicationTest extends TestCase
             ->assertSee('value="D4"', false)
             ->assertSee('value="S1"', false)
             ->assertSee('value="S2"', false)
-            ->assertSee('Program Magang Administrasi memberikan kesempatan kepada peserta', false)
+            ->assertSee('Program magang Fullstack Developer memberikan pengalaman kerja langsung', false)
             ->assertDontSeeText('Status pelacakan lamaran')
             ->assertDontSeeText('Headline profesional')
             ->assertDontSeeText('Ekspektasi gaji bulanan')
@@ -1212,12 +1317,20 @@ class CareerApplicationTest extends TestCase
         $this->assertStringContainsString('.krr .float .safe{position:absolute;left:-26px;bottom:-22px', $careerCss);
         $this->assertStringContainsString('@keyframes krBob{50%{translate:0 -4px}}', $careerCss);
 
-        $this->assertSame(5, substr_count($response->getContent(), 'data-career-type="profesional"'));
-        $this->assertSame(5, substr_count($response->getContent(), 'data-career-type="magang"'));
-        $this->assertSame(9, substr_count($response->getContent(), 'class="card internship-major-card"'));
+        $this->assertSame(
+            CareerOpening::query()->where('type', 'professional')->count(),
+            substr_count($response->getContent(), 'data-career-type="profesional"')
+        );
+        $this->assertSame(
+            CareerOpening::query()->where('type', 'internship')->count(),
+            substr_count($response->getContent(), 'data-career-type="magang"')
+        );
+        $this->assertSame(
+            CareerOpening::query()->where('type', 'internship')->pluck('major')->unique()->count(),
+            substr_count($response->getContent(), 'class="card internship-major-card"')
+        );
         preg_match_all('/<article\b(?=[^>]*class="card internship-major-card")(?=[^>]*\shidden\b)[^>]*>/', $response->getContent(), $hiddenMajors);
-        $this->assertCount(3, $hiddenMajors[0]);
-        $this->assertSame(6, substr_count($response->getContent(), 'class="card internship-major-card"') - count($hiddenMajors[0]));
+        $this->assertCount(0, $hiddenMajors[0]);
     }
 
     public function test_home_career_signup_is_guest_only_and_information_link_opens_careers(): void
@@ -1319,6 +1432,42 @@ class CareerApplicationTest extends TestCase
             $table->date('issued_at')->nullable();
             $table->timestamps();
         });
+    }
+
+    private function professionalOpening(string $openingKey, string $status = 'open'): CareerOpening
+    {
+        return CareerOpening::create([
+            'opening_key' => $openingKey,
+            'type' => 'professional',
+            'title' => 'Penulis Konten',
+            'category' => 'content-writing',
+            'location' => 'Surabaya',
+            'work_system' => 'Work From Office (WFO)',
+            'education' => 'Minimal SMA/SMK sederajat',
+            'qualifications' => 'Mampu menulis dengan baik.',
+            'description' => 'Membuat konten untuk perusahaan.',
+            'benefits' => 'Pelatihan dan pengalaman kerja.',
+            'status' => $status,
+        ]);
+    }
+
+    private function internshipOpening(string $openingKey, string $title, string $major): CareerOpening
+    {
+        return CareerOpening::create([
+            'opening_key' => $openingKey,
+            'type' => 'internship',
+            'title' => $title,
+            'category' => 'teknologi',
+            'major' => $major,
+            'location' => 'Surabaya',
+            'work_system' => 'Work From Office (WFO)',
+            'education' => 'SMA/SMK/D3/D4/S1/S2',
+            'qualifications' => 'Memiliki kemauan belajar dan mampu bekerja sama.',
+            'description' => 'Program magang '.$title.' memberikan pengalaman kerja langsung.',
+            'benefits' => 'Mentorship dan sertifikat.',
+            'duration' => '3 bulan',
+            'status' => 'open',
+        ]);
     }
 
     private function hrd(): User
