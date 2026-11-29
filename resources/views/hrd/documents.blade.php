@@ -12,11 +12,11 @@
     <section class="hrd-panel hrd-list-panel">
         <div class="hrd-list-toolbar">
             <div><h2>Dokumen yang tersimpan</h2><p>LoA yang dibuat HRD tersedia di akun Karir peserta terkait.</p></div>
-            <div class="hrd-filters"><label class="hrd-filter-search"><i class="bi bi-search"></i><input class="hrd-local-search" type="search" placeholder="Cari nama penerima..."></label><label class="hrd-select-wrap"><select class="hrd-status-filter" aria-label="Filter dokumen"><option value="">Semua jenis</option><option value="Sertifikat Magang">Sertifikat Magang</option><option value="Surat Penerimaan (LoA)">Surat Penerimaan (LoA)</option></select><i class="bi bi-chevron-down"></i></label></div>
+            <div class="hrd-filters"><label class="hrd-filter-search"><i class="bi bi-search"></i><input class="hrd-local-search" type="search" placeholder="Cari nama penerima..."></label><label class="hrd-select-wrap"><select class="hrd-status-filter" name="document_type_filter" aria-label="Filter dokumen"><option value="">Semua jenis</option><option value="certificate">Sertifikat Magang</option><option value="loa">Surat Penerimaan (LoA)</option></select><i class="bi bi-chevron-down"></i></label></div>
         </div>
         <div class="hrd-table-wrap"><table class="hrd-table"><thead><tr><th>NAMA PENERIMA</th><th>JENIS DOKUMEN</th><th>PROGRAM / PERIODE</th><th>TANGGAL</th><th>STATUS</th><th></th></tr></thead><tbody>
             @forelse ($documentRows as $document)
-                <tr data-name="{{ $document['application']['name'] }}" data-position="{{ $document['label'] }}">
+                <tr data-name="{{ $document['application']['name'] }}" data-position="{{ $document['label'] }}" data-document-type="{{ $document['type'] }}">
                     <td><div class="hrd-person-cell"><span class="hrd-avatar hrd-avatar--mint">{{ $document['application']['initials'] }}</span><span><strong>{{ $document['application']['name'] }}</strong><small>{{ $document['application']['organization'] }}</small></span></div></td>
                     <td><span class="hrd-document-type"><i class="bi {{ $document['type'] === 'certificate' ? 'bi-award' : 'bi-envelope-paper' }}"></i> {{ $document['label'] }}</span><small class="hrd-cell-sub">{{ $document['filename'] }}</small></td>
                     <td>{{ $document['application']['position'] }} &bull; {{ $document['application']['period'] }}</td>

@@ -2655,8 +2655,53 @@
         });
         var applicationUploadLimitBytes = 35 * 1024 * 1024;
         var applicationUploadLimitWarning = document.getElementById('applicationUploadLimitWarning');
+        var applicationFileSizeLimits = {
+            cv: {label: 'CV', maxBytes: 5 * 1024 * 1024, maxMegabytes: 5},
+            'documents[transcript]': {label: 'transkrip nilai / rapor', maxBytes: 10 * 1024 * 1024, maxMegabytes: 10},
+            'documents[cover_letter]': {label: 'surat pengantar', maxBytes: 10 * 1024 * 1024, maxMegabytes: 10},
+            'documents[portfolio]': {label: 'portofolio', maxBytes: 10 * 1024 * 1024, maxMegabytes: 10},
+            'documents[ktp]': {label: 'fotokopi KTP', maxBytes: 10 * 1024 * 1024, maxMegabytes: 10},
+            'documents[diploma]': {label: 'fotokopi ijazah', maxBytes: 10 * 1024 * 1024, maxMegabytes: 10}
+        };
+        function setApplicationFileSizeError(input, message){
+            var field = input.closest('.apply-field');
+            var error = field.querySelector('[data-upload-size-error]');
+            if(!error && !message) return;
+            if(!error){
+                error = document.createElement('small');
+                error.className = 'apply-error';
+                error.dataset.uploadSizeError = '';
+                error.setAttribute('role', 'alert');
+                input.closest('.apply-upload').insertAdjacentElement('afterend', error);
+            }
+            error.textContent = message;
+            error.hidden = !message;
+            if(message) input.setAttribute('aria-invalid', 'true');
+            else input.removeAttribute('aria-invalid');
+        }
         function validateApplicationUploadSize(){
-            var totalBytes = Array.from(applicationForm.querySelectorAll('input[type="file"]'))
+            var fileInputs = Array.from(applicationForm.querySelectorAll('input[type="file"]'));
+            fileInputs.forEach(function(input){ setApplicationFileSizeError(input, ''); });
+            var oversizedInput = fileInputs.find(function(input){
+                var limit = applicationFileSizeLimits[input.name];
+                return limit && input.files.length && input.files[0].size > limit.maxBytes;
+            });
+            if(oversizedInput){
+                var limit = applicationFileSizeLimits[oversizedInput.name];
+                setApplicationFileSizeError(
+                    oversizedInput,
+                    'Ukuran berkas ' + limit.label + ' melebihi batas maksimum ' + limit.maxMegabytes + ' MB. Pilih berkas yang lebih kecil.'
+                );
+                oversizedInput.value = '';
+                renderSelectedFiles(
+                    oversizedInput,
+                    oversizedInput.closest('.apply-upload').querySelector('.apply-file-list')
+                );
+                applicationUploadLimitWarning.hidden = true;
+                applicationUploadLimitWarning.textContent = '';
+                return false;
+            }
+            var totalBytes = fileInputs
                 .reduce(function(total, input){
                     return total + Array.from(input.files).reduce(function(fileTotal, file){
                         return fileTotal + file.size;
@@ -2782,13 +2827,43 @@
 
         function renderSelectedFiles(input, target){
             target.replaceChildren();
-            input.closest('.apply-upload').classList.toggle('has-file', input.files.length > 0);
+            var upload = input.closest('.apply-upload');
+            upload.classList.toggle('has-file', input.files.length > 0);
             Array.from(input.files).forEach(function(file){
                 var item = makeElement('div', 'apply-file-item');
                 item.appendChild(makeElement('i', 'bi bi-file-earmark-check'));
                 item.appendChild(makeElement('span', '', file.name + ' · ' + (file.size / 1024 / 1024).toFixed(2) + ' MB'));
                 target.appendChild(item);
             });
+            var field = input.closest('.apply-field');
+            var actions = field.querySelector('[data-upload-actions]');
+            if(!actions){
+                actions = document.createElement('div');
+                actions.className = 'apply-upload-actions';
+                actions.dataset.uploadActions = '';
+                actions.hidden = true;
+                var removeButton = document.createElement('button');
+                removeButton.className = 'apply-upload-remove';
+                removeButton.type = 'button';
+                removeButton.textContent = 'Hapus berkas';
+                removeButton.addEventListener('click', function(event){
+                    event.preventDefault();
+                    event.stopPropagation();
+                    input.value = '';
+                    renderSelectedFiles(input, target);
+                    validateApplicationUploadSize();
+                    updateApplicationProgress();
+                    clearTimeout(draftSaveTimer);
+                    saveApplicationDraft();
+                });
+                actions.appendChild(removeButton);
+                upload.insertAdjacentElement('afterend', actions);
+            }
+            actions.hidden = input.files.length === 0;
+            actions.querySelector('button').setAttribute(
+                'aria-label',
+                input.files.length ? 'Hapus berkas ' + input.files[0].name : 'Hapus berkas'
+            );
             updateApplicationProgress();
         }
         var cvInput = document.getElementById('applicationCv');

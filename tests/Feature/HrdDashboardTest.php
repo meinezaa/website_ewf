@@ -2,8 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Models\Role;
+use App\Models\CareerOpening;
 use App\Models\InternshipRegistration;
+use App\Models\Role;
 use App\Models\StaffRegistration;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -48,6 +49,152 @@ class HrdDashboardTest extends TestCase
         Auth::forgetGuards();
     }
 
+    public function test_hrd_dashboard_renders_career_opening_management_views(): void
+    {
+        $this->actingAs($this->createUser('HRD'));
+
+        $this->get(route('hrd.dashboard'))
+            ->assertOk()
+            ->assertSeeText('Manajemen Lowongan Kerja')
+            ->assertSeeText('Manajemen Lowongan Magang/PKL')
+            ->assertSee('id="view-career-openings"', false)
+            ->assertSee('id="view-internship-openings"', false)
+            ->assertSee('Tambah Lowongan');
+    }
+
+    public function test_intern_data_filters_program_type_status_and_search_together(): void
+    {
+        $this->actingAs($this->createUser('HRD'));
+        InternshipRegistration::query()->create([
+            'full_name' => 'Peserta Magang Terpilih',
+            'email' => 'magang.filter@example.test',
+            'phone' => '+628123456789',
+            'registration_type' => 'Magang / Internship',
+            'status' => 'accepted',
+        ]);
+        InternshipRegistration::query()->create([
+            'full_name' => 'Peserta PKL Lain',
+            'email' => 'pkl.filter@example.test',
+            'phone' => '+628123456780',
+            'registration_type' => 'Praktik Kerja Lapangan (PKL)',
+            'status' => 'accepted',
+        ]);
+
+        $content = $this->get(route('hrd.dashboard', [
+            'view' => 'intern-data',
+            'internship_data_type' => 'magang',
+            'internship_data_status' => 'accepted',
+            'internship_data_q' => 'Terpilih',
+        ]))->assertOk()->getContent();
+        $sectionStart = strpos($content, 'id="view-intern-data"');
+        $nextSectionStart = strpos($content, 'id="view-documents"', $sectionStart);
+        $this->assertNotFalse($sectionStart);
+        $this->assertNotFalse($nextSectionStart);
+        $section = substr($content, $sectionStart, $nextSectionStart - $sectionStart);
+        $this->assertStringContainsString('data-name="Peserta Magang Terpilih"', $section);
+        $this->assertStringContainsString('data-program-type="magang"', $section);
+        $this->assertStringNotContainsString('data-name="Peserta PKL Lain"', $section);
+    }
+
+    public function test_completed_status_filters_are_split_by_magang_and_pkl(): void
+    {
+        $this->actingAs($this->createUser('HRD'));
+        InternshipRegistration::query()->create([
+            'full_name' => 'Peserta Magang Selesai',
+            'email' => 'magang.completed-filter@example.test',
+            'phone' => '+628123456789',
+            'registration_type' => 'Magang / Internship',
+            'status' => 'completed',
+        ]);
+        InternshipRegistration::query()->create([
+            'full_name' => 'Peserta PKL Selesai',
+            'email' => 'pkl.completed-filter@example.test',
+            'phone' => '+628123456780',
+            'registration_type' => 'Praktik Kerja Lapangan (PKL)',
+            'status' => 'completed',
+        ]);
+
+        foreach ([
+            'completed_magang' => ['Peserta Magang Selesai', 'Peserta PKL Selesai', 'magang'],
+            'completed_pkl' => ['Peserta PKL Selesai', 'Peserta Magang Selesai', 'pkl'],
+        ] as $status => [$includedName, $excludedName, $category]) {
+            $content = $this->get(route('hrd.dashboard', [
+                'view' => 'intern-data',
+                'internship_data_status' => $status,
+            ]))->assertOk()->getContent();
+            $sectionStart = strpos($content, 'id="view-intern-data"');
+            $nextSectionStart = strpos($content, 'id="view-documents"', $sectionStart);
+            $section = substr($content, $sectionStart, $nextSectionStart - $sectionStart);
+            $this->assertStringContainsString('data-name="'.$includedName.'"', $section);
+            $this->assertStringContainsString('data-program-type="'.$category.'"', $section);
+            $this->assertStringNotContainsString('data-name="'.$excludedName.'"', $section);
+        }
+    }
+
+    public function test_saved_document_rows_are_tagged_by_actual_document_type(): void
+    {
+        Storage::fake('private');
+        $this->actingAs($this->createUser('HRD'));
+        $certificatePath = 'career-applications/certificate-owner/issued/certificate.pdf';
+        $loaPath = 'career-applications/loa-owner/issued/loa.pdf';
+        Storage::disk('private')->put($certificatePath, 'certificate');
+        Storage::disk('private')->put($loaPath, 'loa');
+        InternshipRegistration::query()->create([
+            'full_name' => 'Penerima Sertifikat',
+            'email' => 'certificate.filter@example.test',
+            'phone' => '+628123456789',
+            'registration_type' => 'Magang / Internship',
+            'status' => 'completed',
+            'certificate_path' => $certificatePath,
+        ]);
+        InternshipRegistration::query()->create([
+            'full_name' => 'Penerima LoA',
+            'email' => 'loa.filter@example.test',
+            'phone' => '+628123456780',
+            'registration_type' => 'Praktik Kerja Lapangan (PKL)',
+            'status' => 'accepted',
+            'loa_path' => $loaPath,
+        ]);
+
+        $this->get(route('hrd.dashboard', ['view' => 'documents']))
+            ->assertOk()
+            ->assertSee('data-document-type="certificate"', false)
+            ->assertSee('data-document-type="loa"', false)
+            ->assertSee('name="document_type_filter"', false);
+    }
+
+    public function test_hrd_can_add_a_professional_opening_from_the_dashboard_form(): void
+    {
+        $this->actingAs($this->createUser('HRD'))
+            ->post(route('hrd.openings.store', ['type' => 'professional']), [
+                'title' => 'Analis Data',
+                'location' => 'Surabaya',
+                'work_system' => 'Work From Office (WFO)',
+                'education' => 'Minimal S1',
+                'qualifications' => 'Menguasai analisis data.',
+                'description' => 'Menganalisis data operasional.',
+                'benefits' => 'Asuransi dan pelatihan.',
+                'status' => 'open',
+            ])
+            ->assertRedirect(route('hrd.dashboard').'#career-openings')
+            ->assertSessionHas('hrd_opening_saved', true);
+
+        $opening = CareerOpening::query()->where('title', 'Analis Data')->firstOrFail();
+        $this->assertSame('professional', $opening->type);
+        $this->assertStringStartsWith('professional-analis-data-', $opening->opening_key);
+    }
+
+    public function test_invalid_internship_opening_returns_to_its_tab_with_errors(): void
+    {
+        $this->actingAs($this->createUser('HRD'))
+            ->from(route('hrd.dashboard').'#internship-openings')
+            ->post(route('hrd.openings.store', ['type' => 'internship']), [
+                'title' => 'Frontend Developer',
+            ])
+            ->assertRedirect(route('hrd.dashboard').'#internship-openings')
+            ->assertSessionHasErrors(['major', 'location', 'work_system', 'education', 'qualifications', 'description', 'benefits', 'duration', 'status']);
+    }
+
     public function test_hrd_user_can_render_the_dashboard_with_live_sections(): void
     {
         $this->actingAs($this->createUser('HRD'));
@@ -61,6 +208,7 @@ class HrdDashboardTest extends TestCase
             ->assertSee('Pendaftaran Staf')
             ->assertSee('Pendaftaran Magang')
             ->assertSee('Data Staf')
+            ->assertSee('Unduh direktori')
             ->assertSee('Data Peserta Magang/PKL')
             ->assertSee('Sertifikat & LoA')
             ->assertSee('Total pendaftar staf')
@@ -93,11 +241,11 @@ class HrdDashboardTest extends TestCase
             ->assertDontSee('Butuh bantuan?')
             ->assertDontSee('hr.support@ewf.co.id')
             ->assertSee('Pembaruan tahap seleksi')
-            ->assertSee('Tambah Sertifikat atau LoA')
-            ->assertSee('Simpan dokumen')
-            ->assertSee('<button class="hrd-button hrd-button--primary" type="button" data-open-document-form>Tambah dokumen</button>', false)
+            ->assertSee('Buat LoA atau sertifikat')
+            ->assertSee('Simpan dan terbitkan')
+            ->assertSee('<button class="hrd-button hrd-button--primary" type="button" data-open-document-form>Buat dokumen</button>', false)
             ->assertSee('Simpan perubahan')
-            ->assertDontSee('bi-check2', false)
+            ->assertSee('bi-check2-circle', false)
             ->assertSee('Keluar')
             ->assertSee('Tren pendaftar')
             ->assertSee('Belum ada pendaftar di database.')
@@ -109,14 +257,14 @@ class HrdDashboardTest extends TestCase
     public function test_hrd_dashboard_displays_current_registration_records_and_counts(): void
     {
         $this->actingAs($this->createUser('HRD'));
-        StaffRegistration::query()->create([
+        $staffApplication = StaffRegistration::query()->create([
             'full_name' => 'Nadia Kandidat Staf',
             'email' => 'nadia.staff@example.test',
             'phone' => '+628123456789',
             'position' => 'Staf Administrasi',
             'status' => 'pending',
         ]);
-        InternshipRegistration::query()->create([
+        $internshipApplication = InternshipRegistration::query()->create([
             'full_name' => 'Raka Kandidat Magang',
             'email' => 'raka.intern@example.test',
             'phone' => '+628123456780',
@@ -133,7 +281,11 @@ class HrdDashboardTest extends TestCase
             ->assertSee('Universitas Contoh')
             ->assertSee('Menunggu pemeriksaan');
         $response->assertSee('data-name="Nadia Kandidat Staf"', false)
-            ->assertSee('data-name="Raka Kandidat Magang"', false);
+            ->assertSee('data-name="Raka Kandidat Magang"', false)
+            ->assertSee('data-detail="Nadia Kandidat Staf"', false)
+            ->assertSee('data-detail="Raka Kandidat Magang"', false)
+            ->assertSee('data-status-url="'.route('hrd.application.status', ['type' => 'staff', 'application' => $staffApplication->getKey()]).'"', false)
+            ->assertSee('data-status-url="'.route('hrd.application.status', ['type' => 'internship', 'application' => $internshipApplication->getKey()]).'"', false);
 
         $filteredContent = $this->get(route('hrd.dashboard', [
             'view' => 'staff-applicants',
@@ -297,6 +449,33 @@ class HrdDashboardTest extends TestCase
             'from_status' => 'pending',
             'to_status' => 'in_review',
             'actor_id' => $hrd->getKey(),
+        ]);
+    }
+
+    public function test_completing_a_pkl_uses_pkl_label_and_keeps_shared_database_status(): void
+    {
+        $hrd = $this->createUser('HRD');
+        $application = InternshipRegistration::query()->create([
+            'full_name' => 'Peserta PKL Aktif',
+            'email' => 'pkl.completion-stage@example.test',
+            'phone' => '+628123456789',
+            'registration_type' => 'Praktik Kerja Lapangan (PKL)',
+            'status' => 'accepted',
+        ]);
+
+        $this->actingAs($hrd)
+            ->postJson(route('hrd.application.status', ['internship', $application->getKey()]), [
+                'status' => 'completed',
+            ])
+            ->assertOk()
+            ->assertJson([
+                'status' => 'completed',
+                'label' => 'Selesai PKL',
+            ]);
+
+        $this->assertDatabaseHas('internship_registrations', [
+            'id' => $application->getKey(),
+            'status' => 'completed',
         ]);
     }
 
@@ -724,22 +903,20 @@ class HrdDashboardTest extends TestCase
         $this->get(route('hrd.dashboard'))->assertForbidden();
     }
 
-    public function test_hrd_can_visit_the_public_homepage_without_being_redirected(): void
+    public function test_hrd_visiting_the_public_homepage_is_redirected_to_the_dashboard(): void
     {
         $this->actingAs($this->createUser('HRD'));
 
         $this->get(route('home'))
-            ->assertOk();
+            ->assertRedirect(route('hrd.dashboard'));
     }
 
-    public function test_hrd_profile_link_stays_on_the_regular_account_profile(): void
+    public function test_hrd_profile_link_redirects_to_the_hrd_dashboard(): void
     {
         $this->actingAs($this->createUser('HRD'));
 
         $this->get(route('profile'))
-            ->assertOk()
-            ->assertSeeText('Informasi akun')
-            ->assertDontSee('Dashboard HRD');
+            ->assertRedirect(route('hrd.dashboard'));
     }
 
     public function test_hrd_logout_redirects_to_the_shared_login_page(): void

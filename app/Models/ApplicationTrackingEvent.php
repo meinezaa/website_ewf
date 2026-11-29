@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 class ApplicationTrackingEvent extends Model
 {
@@ -26,5 +28,15 @@ class ApplicationTrackingEvent extends Model
         return [
             'interview_at' => 'datetime',
         ];
+    }
+
+    public function application(): MorphTo
+    {
+        return $this->morphTo();
+    }
+
+    public function actor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'actor_id')->withTrashed();
     }
 }

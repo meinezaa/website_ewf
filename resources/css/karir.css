@@ -589,6 +589,10 @@ body.career-page{@apply overflow-x-clip}
     .krr .apply-file-list{display:grid;gap:6px;margin-top:9px}
     .krr .apply-file-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid #e5e9ef;border-radius:8px;background:#fff;color:#4d5868;font-size:12px;overflow-wrap:anywhere}
     .krr .apply-file-item i{color:#16815e}
+    .krr .apply-upload-actions{margin-top:7px;text-align:right}
+    .krr .apply-upload-remove{border:1px solid #f0c9bd;border-radius:8px;background:#fff5f4;color:#a52a24;padding:7px 11px;font:700 12px 'Plus Jakarta Sans',sans-serif;cursor:pointer}
+    .krr .apply-upload-remove:hover{background:#ffe9e5}
+    .krr .apply-upload-remove:focus-visible{outline:3px solid rgba(198,61,53,.2);outline-offset:2px}
     .krr .apply-repeat-list{display:grid;gap:16px}
     .krr .apply-repeat-item{position:relative;padding:20px;border:1px solid #f0e2d5;border-radius:16px;background:#fffaf6}
     .krr .apply-repeat-item .apply-form-grid{padding-right:42px}

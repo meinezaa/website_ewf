@@ -26,6 +26,8 @@ use Throwable;
 
 class CareerApplicationController extends Controller
 {
+    private const MAX_CV_UPLOAD_KILOBYTES = 5 * 1024;
+    private const MAX_SUPPORTING_UPLOAD_KILOBYTES = 10 * 1024;
     private const MAX_TOTAL_UPLOAD_BYTES = 35 * 1024 * 1024;
     private const DISPLAY_TIMEZONE = 'Asia/Jakarta';
     private const ATTENDANCE_REASONS = [
@@ -463,17 +465,15 @@ class CareerApplicationController extends Controller
 
     public static function announcementOpenings(): array
     {
-        $openings = ['professional' => [], 'internship' => []];
+        $openings = CareerOpening::query()
+            ->where('status', 'open')
+            ->orderBy('id')
+            ->get();
 
-        foreach (self::JOBS as $jobId => $job) {
-            if (str_starts_with($jobId, 'professional-')) {
-                $openings['professional'][] = $job[0];
-            } elseif (str_starts_with($jobId, 'internship-')) {
-                $openings['internship'][] = preg_replace('/^Magang\s+/i', '', $job[0]);
-            }
-        }
-
-        return $openings;
+        return [
+            'professional' => $openings->where('type', 'professional')->pluck('title')->values()->all(),
+            'internship' => $openings->where('type', 'internship')->pluck('major')->filter()->unique()->values()->all(),
+        ];
     }
 
     public function store(Request $request, ?string $selectedJobId = null): RedirectResponse
@@ -550,15 +550,20 @@ class CareerApplicationController extends Controller
             'internship_start_period' => $isInternship ? ['required', 'date_format:Y-m-d'] : ['nullable', 'date_format:Y-m-d'],
             'internship_end_period' => $isInternship ? ['required', 'date_format:Y-m-d'] : ['nullable', 'date_format:Y-m-d'],
             'skills' => ['nullable', 'string', 'max:1000'],
-            'cv' => $isInternship ? ['required', 'file', 'mimes:pdf', 'max:5120'] : ['required', 'file', 'mimes:pdf,doc,docx', 'max:5120'],
+            'cv' => $isInternship
+                ? ['required', 'file', 'mimes:pdf', 'max:'.self::MAX_CV_UPLOAD_KILOBYTES]
+                : ['required', 'file', 'mimes:pdf,doc,docx', 'max:'.self::MAX_CV_UPLOAD_KILOBYTES],
             'documents' => ['nullable', 'array', 'max:5'],
-            'documents.transcript' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:10240'],
-            'documents.cover_letter' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:10240'],
-            'documents.portfolio' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:10240'],
-            'documents.diploma' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:10240'],
-            'documents.ktp' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
-            'documents.*' => ['file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:10240'],
+            'documents.transcript' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:'.self::MAX_SUPPORTING_UPLOAD_KILOBYTES],
+            'documents.cover_letter' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:'.self::MAX_SUPPORTING_UPLOAD_KILOBYTES],
+            'documents.portfolio' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:'.self::MAX_SUPPORTING_UPLOAD_KILOBYTES],
+            'documents.diploma' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:'.self::MAX_SUPPORTING_UPLOAD_KILOBYTES],
+            'documents.ktp' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:'.self::MAX_SUPPORTING_UPLOAD_KILOBYTES],
+            'documents.*' => ['file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:'.self::MAX_SUPPORTING_UPLOAD_KILOBYTES],
             'privacy_consent' => ['accepted'],
+        ], [
+            'cv.max' => 'Ukuran berkas CV melebihi batas maksimum 5 MB.',
+            'documents.*.max' => 'Ukuran berkas pendukung melebihi batas maksimum 10 MB.',
         ]);
         $validator->after(function ($validator) use ($request, $isInternship, $jobId, $opening): void {
             $start = $request->input('internship_start_period');

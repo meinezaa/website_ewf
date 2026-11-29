@@ -385,7 +385,12 @@
             scrim.addEventListener('click', closeSidebar);
 
             const activeView = () => document.querySelector('.hrd-view.is-visible');
-            const filterRows = (view, query, status) => {
+            const viewFilters = view => ({
+                status: view?.querySelector('select[name$="_status"]')?.value || '',
+                programType: view?.querySelector('select[name="internship_data_type"]')?.value || '',
+                documentType: view?.querySelector('select[name="document_type_filter"]')?.value || ''
+            });
+            const filterRows = (view, query, filters = {}) => {
                 if (!view) return;
                 view.querySelectorAll('.hrd-table').forEach(table => {
                     const rows = [...table.querySelectorAll('tbody tr')].filter(row => !row.classList.contains('hrd-empty-row'));
@@ -393,7 +398,16 @@
                     rows.forEach(row => {
                         const rowText = `${row.dataset.name || ''} ${row.dataset.position || ''} ${row.innerText}`.toLowerCase();
                         const rowStatus = row.dataset.status || '';
-                        row.hidden = !(rowText.includes(query.toLowerCase()) && (!status || rowStatus === status));
+                        const completedCategory = filters.status === 'completed_magang'
+                            ? 'magang'
+                            : (filters.status === 'completed_pkl' ? 'pkl' : null);
+                        const matchesStatus = !filters.status
+                            || (completedCategory
+                                ? rowStatus === 'completed' && row.dataset.programType === completedCategory
+                                : rowStatus === filters.status);
+                        const matchesProgramType = !filters.programType || row.dataset.programType === filters.programType;
+                        const matchesDocumentType = !filters.documentType || row.dataset.documentType === filters.documentType;
+                        row.hidden = !(rowText.includes(query.toLowerCase()) && matchesStatus && matchesProgramType && matchesDocumentType);
                         if (!row.hidden) visibleCount++;
                     });
                     let emptyRow = table.querySelector('.hrd-empty-row');
@@ -409,7 +423,7 @@
                     const pagination = view.querySelector('.hrd-pagination > span');
                     if (pagination) {
                         if (!pagination.dataset.defaultContent) pagination.dataset.defaultContent = pagination.innerHTML;
-                        pagination.innerHTML = query || status
+                        pagination.innerHTML = query || filters.status || filters.programType || filters.documentType
                             ? `Menampilkan <strong>${visibleCount ? `1–${visibleCount}` : '0'}</strong> dari <strong>${visibleCount}</strong> hasil pada halaman ini`
                             : pagination.dataset.defaultContent;
                     }
@@ -417,16 +431,16 @@
             };
             search.addEventListener('input', () => {
                 const view = activeView();
-                filterRows(view, search.value, view?.querySelector('.hrd-status-filter')?.value || '');
+                filterRows(view, search.value, viewFilters(view));
             });
             document.querySelectorAll('.hrd-local-search').forEach(input => input.addEventListener('input', () => {
                 const view = input.closest('.hrd-view');
-                filterRows(view, input.value, view.querySelector('.hrd-status-filter')?.value || '');
+                filterRows(view, input.value, viewFilters(view));
                 search.value = input.value;
             }));
             document.querySelectorAll('.hrd-status-filter').forEach(select => select.addEventListener('change', () => {
                 const view = select.closest('.hrd-view');
-                filterRows(view, view.querySelector('.hrd-local-search')?.value || search.value, select.value);
+                filterRows(view, view.querySelector('.hrd-local-search')?.value || search.value, viewFilters(view));
             }));
 
             const statusLabels = {
@@ -436,6 +450,9 @@
                 rejected: 'Ditolak',
                 completed: 'Selesai Magang'
             };
+            const statusLabelFor = (status, category = '') => status === 'completed' && category === 'pkl'
+                ? 'Selesai PKL'
+                : (statusLabels[status] || status || '');
             const statusClasses = {
                 pending: 'badge-review',
                 in_review: 'badge-process',
@@ -482,18 +499,22 @@
                 document.getElementById('hrdDetailPeriod').textContent = button.dataset.period || 'Belum dicantumkan';
                 document.getElementById('hrdDetailDate').textContent = button.dataset.date || 'Belum dicantumkan';
                 const status = button.dataset.status || 'pending';
-                const statusLabel = button.dataset.statusLabel || statusLabels[status] || status;
+                const registrationCategory = button.dataset.registrationCategory || '';
+                const statusLabel = button.dataset.statusLabel || statusLabelFor(status, registrationCategory);
                 document.getElementById('hrdDetailStatus').innerHTML = `<span class="hrd-badge ${statusClasses[status] || statusClasses.pending}"><i></i>${statusLabel}</span>`;
                 const statusSelect = document.getElementById('hrdStatusSelect');
                 const completedOption = statusSelect.querySelector('option[value="completed"]');
                 if (button.dataset.type === 'internship' && !completedOption) {
-                    statusSelect.add(new Option(statusLabels.completed, 'completed'));
+                    statusSelect.add(new Option(statusLabelFor('completed', registrationCategory), 'completed'));
                 } else if (button.dataset.type !== 'internship' && completedOption) {
                     completedOption.remove();
+                } else if (button.dataset.type === 'internship' && completedOption) {
+                    completedOption.textContent = statusLabelFor('completed', registrationCategory);
                 }
                 statusSelect.value = status;
                 statusForm.dataset.url = button.dataset.statusUrl;
                 statusForm.dataset.trackingUrl = button.dataset.trackingUrl;
+                statusForm.dataset.registrationCategory = registrationCategory;
                 interviewForm.dataset.url = button.dataset.interviewUrl;
                 document.getElementById('hrdStatusError').hidden = true;
                 document.getElementById('hrdStatusError').textContent = '';
@@ -679,7 +700,7 @@
                         date.textContent = formatTrackingDate(item.created_at);
                         const detail = document.createElement('span');
                         if (item.event_type === 'status_changed') {
-                            detail.textContent = `${statusLabels[item.from_status] || item.from_status || 'Status awal'} → ${statusLabels[item.to_status] || item.to_status}`;
+                            detail.textContent = `${item.from_status_label || statusLabelFor(item.from_status, statusForm.dataset.registrationCategory) || 'Status awal'} → ${item.to_status_label || statusLabelFor(item.to_status, statusForm.dataset.registrationCategory)}`;
                         } else if (item.event_type === 'interview_scheduled') {
                             detail.textContent = [formatTrackingDate(item.interview_at), item.interview_information].filter(Boolean).join(' · ');
                         } else if (item.event_type === 'attendance_confirmed') {

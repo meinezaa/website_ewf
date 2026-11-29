@@ -56,10 +56,11 @@ class HrdDashboardController extends Controller
             'staff_q' => ['nullable', 'string', 'max:100'],
             'staff_status' => ['nullable', Rule::in(['pending', 'in_review', 'accepted', 'rejected'])],
             'internship_q' => ['nullable', 'string', 'max:100'],
-            'internship_status' => ['nullable', Rule::in(['pending', 'in_review', 'accepted', 'rejected', 'completed'])],
+            'internship_status' => ['nullable', Rule::in(['pending', 'in_review', 'accepted', 'rejected', 'completed', 'completed_magang', 'completed_pkl'])],
             'staff_data_q' => ['nullable', 'string', 'max:100'],
             'internship_data_q' => ['nullable', 'string', 'max:100'],
-            'internship_data_status' => ['nullable', Rule::in(['accepted', 'completed'])],
+            'internship_data_type' => ['nullable', Rule::in(['magang', 'pkl'])],
+            'internship_data_status' => ['nullable', Rule::in(['accepted', 'completed', 'completed_magang', 'completed_pkl'])],
         ]);
         $dashboardStatusData = $this->dashboardStatusData($now);
         $staffStatusCounts = $dashboardStatusData['staff_status_counts'];
@@ -81,7 +82,7 @@ class HrdDashboardController extends Controller
                 $request,
                 'internship',
                 'internship',
-                ['pending', 'in_review', 'accepted', 'rejected', 'completed']
+                ['pending', 'in_review', 'accepted', 'rejected', 'completed', 'completed_magang', 'completed_pkl']
             )
                 ->latest('created_at')
                 ->paginate(10, ['*'], 'internship_page')
@@ -106,7 +107,7 @@ class HrdDashboardController extends Controller
                 $request,
                 'internship_data',
                 'internship',
-                ['accepted', 'completed']
+                ['accepted', 'completed', 'completed_magang', 'completed_pkl']
             )
                 ->latest('created_at')
                 ->paginate(10, ['*'], 'internship_data_page')
@@ -346,7 +347,7 @@ class HrdDashboardController extends Controller
 
         return response()->json([
             'status' => $validated['status'],
-            'label' => self::STATUS_LABELS[$validated['status']],
+            'label' => $this->statusLabelFor($model, $validated['status']),
             'status_class' => $this->statusClass($validated['status']),
             'updated_at' => $model->fresh()->updated_at?->toIso8601String(),
         ]);
@@ -430,10 +431,11 @@ class HrdDashboardController extends Controller
             'staff_q' => ['nullable', 'string', 'max:100'],
             'staff_status' => ['nullable', Rule::in(['pending', 'in_review', 'accepted', 'rejected'])],
             'internship_q' => ['nullable', 'string', 'max:100'],
-            'internship_status' => ['nullable', Rule::in(['pending', 'in_review', 'accepted', 'rejected', 'completed'])],
+            'internship_status' => ['nullable', Rule::in(['pending', 'in_review', 'accepted', 'rejected', 'completed', 'completed_magang', 'completed_pkl'])],
             'staff_data_q' => ['nullable', 'string', 'max:100'],
             'internship_data_q' => ['nullable', 'string', 'max:100'],
-            'internship_data_status' => ['nullable', Rule::in(['accepted', 'completed'])],
+            'internship_data_type' => ['nullable', Rule::in(['magang', 'pkl'])],
+            'internship_data_status' => ['nullable', Rule::in(['accepted', 'completed', 'completed_magang', 'completed_pkl'])],
         ]);
 
         $applications = match ($section) {
@@ -448,7 +450,7 @@ class HrdDashboardController extends Controller
                 $request,
                 'internship',
                 'internship',
-                ['pending', 'in_review', 'accepted', 'rejected', 'completed']
+                ['pending', 'in_review', 'accepted', 'rejected', 'completed', 'completed_magang', 'completed_pkl']
             )->latest('created_at')->get(),
             'staff-data' => $this->applyApplicationFilters(
                 StaffRegistration::query()->where('status', 'accepted'),
@@ -461,7 +463,7 @@ class HrdDashboardController extends Controller
                 $request,
                 'internship_data',
                 'internship',
-                ['accepted', 'completed']
+                ['accepted', 'completed', 'completed_magang', 'completed_pkl']
             )->latest('created_at')->get(),
             default => StaffRegistration::query()
                 ->latest('created_at')
@@ -1021,8 +1023,23 @@ class HrdDashboardController extends Controller
         array $allowedStatuses = ['pending', 'in_review', 'accepted', 'rejected']
     ): Builder {
         $status = $request->query($prefix.'_status');
-        if (is_string($status) && in_array($status, $allowedStatuses, true)) {
+        $completedCategory = match ($status) {
+            'completed_magang' => 'magang',
+            'completed_pkl' => 'pkl',
+            default => null,
+        };
+        if ($type === 'internship' && $completedCategory !== null) {
+            $query->where('status', 'completed');
+            $this->constrainInternshipCategory($query, $completedCategory);
+        } elseif (is_string($status) && in_array($status, $allowedStatuses, true)) {
             $query->where('status', $status);
+        }
+
+        if ($prefix === 'internship_data') {
+            $category = $request->query('internship_data_type');
+            if (in_array($category, ['magang', 'pkl'], true)) {
+                $this->constrainInternshipCategory($query, $category);
+            }
         }
 
         $search = trim((string) $request->query($prefix.'_q', ''));
@@ -1039,6 +1056,23 @@ class HrdDashboardController extends Controller
                 $searchQuery->orWhere($column, 'like', '%'.$search.'%');
             }
         });
+    }
+
+    private function constrainInternshipCategory(Builder $query, string $category): Builder
+    {
+        $registrationTypes = match ($category) {
+            'magang' => self::MAGANG_REGISTRATION_TYPES,
+            'pkl' => self::PKL_REGISTRATION_TYPES,
+            default => [],
+        };
+        if ($registrationTypes === []) {
+            return $query;
+        }
+
+        return $query->whereRaw(
+            'LOWER(TRIM(COALESCE(registration_type, \'\'))) IN ('.implode(',', array_fill(0, count($registrationTypes), '?')).')',
+            $registrationTypes
+        );
     }
 
     private function trendData($now): array
@@ -1133,18 +1167,23 @@ class HrdDashboardController extends Controller
             : ($application->education ?: 'Belum dicantumkan');
         $location = $application->location ?: $application->address ?: 'Belum dicantumkan';
         $documents = $includeDocuments ? $this->applicationDocuments($application, $type) : [];
+        $registrationCategory = $isInternship
+            ? $this->internshipCategoryKey($application->registration_type)
+            : 'staff';
         $typeLabel = $isInternship
-            ? match ($this->internshipCategoryKey($application->registration_type)) {
+            ? match ($registrationCategory) {
                 'magang' => 'Magang',
                 'pkl' => 'PKL',
                 default => 'Magang/PKL belum dikategorikan',
             }
             : 'Staf';
+        $statusLabel = $this->statusLabelFor($application, $status);
 
         return [
             'id' => (int) $application->getKey(),
             'type' => $type,
             'type_label' => $typeLabel,
+            'registration_category' => $registrationCategory,
             'name' => (string) $application->full_name,
             'email' => (string) $application->email,
             'phone' => (string) ($application->phone ?: 'Belum dicantumkan'),
@@ -1158,7 +1197,7 @@ class HrdDashboardController extends Controller
             'joined' => $createdAt ? $createdAt->translatedFormat('d M Y') : 'Belum dicantumkan',
             'created_at_sort' => $createdAt?->timestamp ?? 0,
             'status' => $status,
-            'status_label' => self::STATUS_LABELS[$status] ?? Str::headline($status),
+            'status_label' => $statusLabel,
             'status_class' => $this->statusClass($status),
             'initials' => collect(preg_split('/\s+/', trim((string) $application->full_name)) ?: [])
                 ->filter()
@@ -1185,7 +1224,7 @@ class HrdDashboardController extends Controller
             'id' => (int) $application->getKey(),
             'type' => $type,
             'status' => (string) ($application->status ?: 'pending'),
-            'status_label' => self::STATUS_LABELS[$application->status ?: 'pending'] ?? Str::headline((string) $application->status),
+            'status_label' => $this->statusLabelFor($application, (string) ($application->status ?: 'pending')),
             'created_at' => $application->created_at?->toIso8601String(),
             'updated_at' => $application->updated_at?->toIso8601String(),
             'interview_at' => $application->interview_at?->toIso8601String(),
@@ -1198,6 +1237,10 @@ class HrdDashboardController extends Controller
                 'event_type' => $event->event_type,
                 'from_status' => $event->from_status,
                 'to_status' => $event->to_status,
+                'from_status_label' => $event->from_status
+                    ? $this->statusLabelFor($application, $event->from_status)
+                    : null,
+                'to_status_label' => $this->statusLabelFor($application, (string) $event->to_status),
                 'interview_at' => $event->interview_at?->toIso8601String(),
                 'interview_information' => $event->interview_information,
                 'attendance' => $event->attendance,
@@ -1314,6 +1357,19 @@ class HrdDashboardController extends Controller
         return $document === 'loa'
             ? in_array($application->status, ['accepted', 'completed'], true)
             : $application->isProgramCompleted();
+    }
+
+    private function statusLabelFor(Model $application, string $status): string
+    {
+        if (
+            $status === 'completed'
+            && $application instanceof InternshipRegistration
+            && $this->internshipCategoryKey($application->registration_type) === 'pkl'
+        ) {
+            return 'Selesai PKL';
+        }
+
+        return self::STATUS_LABELS[$status] ?? Str::headline($status);
     }
 
     private function documentFilename(string $path, string $document): string

@@ -6,6 +6,7 @@ use App\Models\Role;
 use App\Models\ActivityLog;
 use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,17 +34,23 @@ class AuthController extends Controller
         $credentials = $request->validate([
             'email' => ['required', 'email:rfc', 'max:255'],
             'password' => ['required', 'string'],
+            'remember' => ['sometimes', 'boolean'],
             'next' => ['nullable', 'string', 'max:255'],
         ]);
+
+        $guard = Auth::guard();
+        if ($guard instanceof SessionGuard) {
+            $guard->setRememberDuration((int) config('auth.remember_lifetime'));
+        }
 
         if (! Auth::attempt([
             'email' => $credentials['email'],
             'password' => $credentials['password'],
             'status' => 'active',
-        ])) {
+        ], $request->boolean('remember'))) {
             return back()
                 ->withErrors(['email' => 'Email atau kata sandi tidak sesuai.'])
-                ->withInput($request->only('email', 'next'));
+                ->withInput($request->only('email', 'next', 'remember'));
         }
 
         $request->session()->regenerate();
@@ -163,6 +170,25 @@ class AuthController extends Controller
             'phone' => ['required', 'string', 'max:40'],
             'password' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
             'next' => ['nullable', 'string', 'max:255'],
+        ], [
+            'name.required' => 'Nama lengkap wajib diisi.',
+            'name.string' => 'Nama lengkap harus berupa teks.',
+            'name.min' => 'Nama lengkap minimal :min karakter.',
+            'name.max' => 'Nama lengkap maksimal :max karakter.',
+            'email.required' => 'Alamat email wajib diisi.',
+            'email.email' => 'Masukkan alamat email yang valid.',
+            'email.max' => 'Alamat email maksimal :max karakter.',
+            'email.unique' => 'Alamat email tersebut sudah terdaftar.',
+            'phone.required' => 'Nomor WhatsApp/HP wajib diisi.',
+            'phone.string' => 'Nomor WhatsApp/HP harus berupa teks.',
+            'phone.max' => 'Nomor WhatsApp/HP maksimal :max karakter.',
+            'password.required' => 'Kata sandi wajib diisi.',
+            'password.confirmed' => 'Konfirmasi kata sandi tidak cocok.',
+            'password.min' => 'Kata sandi minimal :min karakter.',
+            'password.letters' => 'Kata sandi harus mengandung minimal satu huruf.',
+            'password.numbers' => 'Kata sandi harus mengandung minimal satu angka.',
+            'next.string' => 'Tujuan pengalihan tidak valid.',
+            'next.max' => 'Tautan tujuan maksimal :max karakter.',
         ]);
 
         $email = mb_strtolower($validated['email']);

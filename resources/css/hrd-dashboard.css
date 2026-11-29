@@ -628,8 +628,8 @@
 }
 
 @keyframes hrd-view-in {
-    from { opacity: 0; transform: perspective(1000px) translateY(7px) rotateX(1deg); }
-    to { opacity: 1; transform: perspective(1000px) translateY(0) rotateX(0); }
+    from { opacity: 0; }
+    to { opacity: 1; }
 }
 
 .hrd-page-heading {
@@ -971,12 +971,10 @@
 }
 
 .hrd-panel {
-    transition: transform .28s ease, box-shadow .28s ease;
-    transform-style: preserve-3d;
+    transition: box-shadow .28s ease;
 }
 
 .hrd-panel:hover {
-    transform: perspective(1200px) translateY(-2px) rotateX(.35deg);
     box-shadow: 0 14px 32px #344c660d;
 }
 
@@ -3173,14 +3171,11 @@
 
 html.hrd-motion-ready .hrd-view [data-hrd-reveal] {
     animation: none;
-    transition:
-        opacity .65s ease var(--hrd-reveal-delay, 0ms),
-        transform .65s cubic-bezier(.2, .7, .2, 1) var(--hrd-reveal-delay, 0ms);
+    transition: opacity .65s ease var(--hrd-reveal-delay, 0ms);
 }
 
 html.hrd-motion-ready .hrd-view [data-hrd-reveal]:not(.is-visible) {
     opacity: 0;
-    transform: translateY(18px);
 }
 
 html.hrd-motion-ready .hrd-view [data-hrd-reveal].is-visible {
