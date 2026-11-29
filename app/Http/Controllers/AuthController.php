@@ -170,6 +170,25 @@ class AuthController extends Controller
             'phone' => ['required', 'string', 'max:40'],
             'password' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
             'next' => ['nullable', 'string', 'max:255'],
+        ], [
+            'name.required' => 'Nama lengkap wajib diisi.',
+            'name.string' => 'Nama lengkap harus berupa teks.',
+            'name.min' => 'Nama lengkap minimal :min karakter.',
+            'name.max' => 'Nama lengkap maksimal :max karakter.',
+            'email.required' => 'Alamat email wajib diisi.',
+            'email.email' => 'Masukkan alamat email yang valid.',
+            'email.max' => 'Alamat email maksimal :max karakter.',
+            'email.unique' => 'Alamat email tersebut sudah terdaftar.',
+            'phone.required' => 'Nomor WhatsApp/HP wajib diisi.',
+            'phone.string' => 'Nomor WhatsApp/HP harus berupa teks.',
+            'phone.max' => 'Nomor WhatsApp/HP maksimal :max karakter.',
+            'password.required' => 'Kata sandi wajib diisi.',
+            'password.confirmed' => 'Konfirmasi kata sandi tidak cocok.',
+            'password.min' => 'Kata sandi minimal :min karakter.',
+            'password.letters' => 'Kata sandi harus mengandung minimal satu huruf.',
+            'password.numbers' => 'Kata sandi harus mengandung minimal satu angka.',
+            'next.string' => 'Tujuan pengalihan tidak valid.',
+            'next.max' => 'Tautan tujuan maksimal :max karakter.',
         ]);
 
         $email = mb_strtolower($validated['email']);

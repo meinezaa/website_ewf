@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CareerOpening extends Model
 {
@@ -21,4 +22,14 @@ class CareerOpening extends Model
         'duration',
         'status',
     ];
+
+    public function staffRegistrations(): HasMany
+    {
+        return $this->hasMany(StaffRegistration::class, 'job_id', 'opening_key');
+    }
+
+    public function internshipRegistrations(): HasMany
+    {
+        return $this->hasMany(InternshipRegistration::class, 'job_id', 'opening_key');
+    }
 }

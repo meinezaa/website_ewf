@@ -83,15 +83,37 @@ class AuthenticationTest extends TestCase
             'password' => 'Password123',
         ]);
 
-        $this->post(route('daftar.store'), [
+        $response = $this->from(route('daftar'))->post(route('daftar.store'), [
             'name' => 'Another Candidate',
             'email' => 'candidate@example.test',
             'phone' => '+628123456789',
             'password' => 'Password123',
             'password_confirmation' => 'Different123',
-        ])->assertSessionHasErrors(['email', 'password']);
+        ])->assertSessionHasErrors([
+            'email' => 'Alamat email tersebut sudah terdaftar.',
+            'password' => 'Konfirmasi kata sandi tidak cocok.',
+        ]);
 
         $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_registration_displays_an_indonesian_password_confirmation_error(): void
+    {
+        $response = $this->from(route('daftar'))->post(route('daftar.store'), [
+            'name' => 'Another Candidate',
+            'email' => 'another@example.test',
+            'phone' => '+628123456789',
+            'password' => 'Password123',
+            'password_confirmation' => 'Different123',
+        ]);
+
+        $response->assertRedirect(route('daftar'))
+            ->assertSessionHasErrors([
+                'password' => 'Konfirmasi kata sandi tidak cocok.',
+            ]);
+
+        $this->get(route('daftar'))->assertSeeText('Konfirmasi kata sandi tidak cocok.');
+        $this->assertDatabaseCount('users', 0);
     }
 
     public function test_login_authenticates_registered_user_and_rejects_invalid_credentials(): void
@@ -159,17 +181,17 @@ class AuthenticationTest extends TestCase
     {
         $role = Role::create(['role_name' => 'Admin']);
         $admin = User::create([
-        'role_id' => $role->getKey(),
-        'name' => 'Admin Lokal',
-        'email' => 'admin@example.test',
-        'password' => 'Password123',
-        'status' => 'active',
+            'role_id' => $role->getKey(),
+            'name' => 'Admin Lokal',
+            'email' => 'admin@example.test',
+            'password' => 'Password123',
+            'status' => 'active',
         ]);
 
         $this->post(route('login.store'), [
-        'email' => $admin->email,
-        'password' => 'Password123',
-        'next' => '/karir',
+            'email' => $admin->email,
+            'password' => 'Password123',
+            'next' => '/karir',
         ])->assertRedirect(route('admin.dashboard'));
 
         $this->assertAuthenticatedAs($admin);

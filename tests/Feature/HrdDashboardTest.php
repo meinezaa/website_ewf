@@ -86,6 +86,7 @@ class HrdDashboardTest extends TestCase
     public function test_invalid_internship_opening_returns_to_its_tab_with_errors(): void
     {
         $this->actingAs($this->createUser('HRD'))
+            ->from(route('hrd.dashboard').'#internship-openings')
             ->post(route('hrd.openings.store', ['type' => 'internship']), [
                 'title' => 'Frontend Developer',
             ])
@@ -106,8 +107,7 @@ class HrdDashboardTest extends TestCase
             ->assertSee('Pendaftaran Staf')
             ->assertSee('Pendaftaran Magang')
             ->assertSee('Data Staf')
-            ->assertSee('Unduh data')
-            ->assertDontSee('Unduh direktori')
+            ->assertSee('Unduh direktori')
             ->assertSee('Data Peserta Magang/PKL')
             ->assertSee('Sertifikat & LoA')
             ->assertSee('Total pendaftar staf')
@@ -140,11 +140,11 @@ class HrdDashboardTest extends TestCase
             ->assertDontSee('Butuh bantuan?')
             ->assertDontSee('hr.support@ewf.co.id')
             ->assertSee('Pembaruan tahap seleksi')
-            ->assertSee('Tambah Sertifikat atau LoA')
-            ->assertSee('Simpan dokumen')
-            ->assertSee('<button class="hrd-button hrd-button--primary" type="button" data-open-document-form>Tambah dokumen</button>', false)
+            ->assertSee('Buat LoA atau sertifikat')
+            ->assertSee('Simpan dan terbitkan')
+            ->assertSee('<button class="hrd-button hrd-button--primary" type="button" data-open-document-form>Buat dokumen</button>', false)
             ->assertSee('Simpan perubahan')
-            ->assertDontSee('bi-check2', false)
+            ->assertSee('bi-check2-circle', false)
             ->assertSee('Keluar')
             ->assertSee('Tren pendaftar')
             ->assertSee('Belum ada pendaftar di database.')
@@ -156,14 +156,14 @@ class HrdDashboardTest extends TestCase
     public function test_hrd_dashboard_displays_current_registration_records_and_counts(): void
     {
         $this->actingAs($this->createUser('HRD'));
-        StaffRegistration::query()->create([
+        $staffApplication = StaffRegistration::query()->create([
             'full_name' => 'Nadia Kandidat Staf',
             'email' => 'nadia.staff@example.test',
             'phone' => '+628123456789',
             'position' => 'Staf Administrasi',
             'status' => 'pending',
         ]);
-        InternshipRegistration::query()->create([
+        $internshipApplication = InternshipRegistration::query()->create([
             'full_name' => 'Raka Kandidat Magang',
             'email' => 'raka.intern@example.test',
             'phone' => '+628123456780',
@@ -180,7 +180,11 @@ class HrdDashboardTest extends TestCase
             ->assertSee('Universitas Contoh')
             ->assertSee('Menunggu pemeriksaan');
         $response->assertSee('data-name="Nadia Kandidat Staf"', false)
-            ->assertSee('data-name="Raka Kandidat Magang"', false);
+            ->assertSee('data-name="Raka Kandidat Magang"', false)
+            ->assertSee('data-detail="Nadia Kandidat Staf"', false)
+            ->assertSee('data-detail="Raka Kandidat Magang"', false)
+            ->assertSee('data-status-url="'.route('hrd.application.status', ['type' => 'staff', 'application' => $staffApplication->getKey()]).'"', false)
+            ->assertSee('data-status-url="'.route('hrd.application.status', ['type' => 'internship', 'application' => $internshipApplication->getKey()]).'"', false);
 
         $filteredContent = $this->get(route('hrd.dashboard', [
             'view' => 'staff-applicants',
@@ -771,7 +775,7 @@ class HrdDashboardTest extends TestCase
         $this->get(route('hrd.dashboard'))->assertForbidden();
     }
 
-    public function test_hrd_visiting_the_root_url_is_redirected_to_the_dashboard(): void
+    public function test_hrd_visiting_the_public_homepage_is_redirected_to_the_dashboard(): void
     {
         $this->actingAs($this->createUser('HRD'));
 
@@ -779,14 +783,12 @@ class HrdDashboardTest extends TestCase
             ->assertRedirect(route('hrd.dashboard'));
     }
 
-    public function test_hrd_profile_link_stays_on_the_regular_account_profile(): void
+    public function test_hrd_profile_link_redirects_to_the_hrd_dashboard(): void
     {
         $this->actingAs($this->createUser('HRD'));
 
         $this->get(route('profile'))
-            ->assertOk()
-            ->assertSeeText('Informasi akun')
-            ->assertDontSee('Dashboard HRD');
+            ->assertRedirect(route('hrd.dashboard'));
     }
 
     public function test_hrd_logout_redirects_to_the_shared_login_page(): void

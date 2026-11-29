@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 class InternshipRegistration extends Model
 {
@@ -84,6 +85,16 @@ class InternshipRegistration extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    public function careerOpening(): BelongsTo
+    {
+        return $this->belongsTo(CareerOpening::class, 'job_id', 'opening_key');
+    }
+
+    public function trackingEvents(): MorphMany
+    {
+        return $this->morphMany(ApplicationTrackingEvent::class, 'application');
     }
 
     public function certificate(): HasOne

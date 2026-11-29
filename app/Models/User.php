@@ -104,4 +104,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(InternshipRegistration::class, 'applicant_id');
     }
+
+    public function applicationTrackingEvents(): HasMany
+    {
+        return $this->hasMany(ApplicationTrackingEvent::class, 'actor_id');
+    }
 }

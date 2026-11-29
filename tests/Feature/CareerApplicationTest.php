@@ -8,9 +8,9 @@ use App\Models\InternshipRegistration;
 use App\Models\Role;
 use App\Models\StaffRegistration;
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -403,9 +403,8 @@ class CareerApplicationTest extends TestCase
             'full_name' => 'Intern One',
             'email' => 'intern-one@example.test',
             'phone' => '+628123456781',
-            'job_id' => 'internship-2',
+            'job_id' => 'internship-program-1',
         ]);
-        $this->internshipOpening('internship-2', 'Magang IT (Teknologi Informasi)', 'Sistem Informasi');
 
         $this->get(route('karir'))
             ->assertOk()
@@ -416,7 +415,96 @@ class CareerApplicationTest extends TestCase
             ->assertOk()
             ->assertJsonPath('counts.professional-0', 2)
             ->assertJsonPath('counts.professional-1', 0)
-            ->assertJsonPath('counts.internship-2', 1);
+            ->assertJsonPath('counts.internship-program-1', 1);
+    }
+
+    public function test_registration_models_resolve_openings_and_legacy_keys_are_closed(): void
+    {
+        $staffOpening = CareerOpening::query()->where('opening_key', 'professional-0')->firstOrFail();
+        $internshipOpening = CareerOpening::query()->where('opening_key', 'internship-program-1')->firstOrFail();
+
+        $staffRegistration = StaffRegistration::create([
+            'full_name' => 'Staff One',
+            'email' => 'staff-relation@example.test',
+            'phone' => '+628123456789',
+            'job_id' => $staffOpening->opening_key,
+        ]);
+        $internshipRegistration = InternshipRegistration::create([
+            'full_name' => 'Intern One',
+            'email' => 'intern-relation@example.test',
+            'phone' => '+628123456780',
+            'job_id' => $internshipOpening->opening_key,
+        ]);
+
+        $this->assertSame($staffOpening->opening_key, $staffRegistration->careerOpening->opening_key);
+        $this->assertSame($internshipOpening->opening_key, $internshipRegistration->careerOpening->opening_key);
+        $this->assertSame($staffRegistration->id, $staffOpening->staffRegistrations()->firstOrFail()->id);
+        $this->assertSame($internshipRegistration->id, $internshipOpening->internshipRegistrations()->firstOrFail()->id);
+
+        foreach (['staff_registrations', 'internship_registrations'] as $table) {
+            $foreignKey = collect(Schema::getForeignKeys($table))
+                ->first(fn (array $foreignKey): bool => $foreignKey['columns'] === ['job_id']);
+
+            $this->assertNotNull($foreignKey);
+            $this->assertSame('career_openings', $foreignKey['foreign_table']);
+            $this->assertSame(['opening_key'], $foreignKey['foreign_columns']);
+            $this->assertSame('cascade', $foreignKey['on_update']);
+            $this->assertSame('restrict', $foreignKey['on_delete']);
+        }
+
+        $this->assertSame(
+            ['closed', 'closed', 'closed', 'closed', 'closed'],
+            CareerOpening::query()
+                ->whereIn('opening_key', ['internship-0', 'internship-1', 'internship-2', 'internship-3', 'internship-4'])
+                ->orderBy('opening_key')
+                ->pluck('status')
+                ->all()
+        );
+    }
+
+    public function test_tracking_events_resolve_actor_and_each_application_type(): void
+    {
+        $actor = $this->applicant();
+        $staffRegistration = StaffRegistration::create([
+            'full_name' => 'Staff One',
+            'email' => 'staff-tracking@example.test',
+            'phone' => '+628123456789',
+        ]);
+        $internshipRegistration = InternshipRegistration::create([
+            'full_name' => 'Intern One',
+            'email' => 'intern-tracking@example.test',
+            'phone' => '+628123456780',
+        ]);
+
+        $staffEvent = $staffRegistration->trackingEvents()->create([
+            'event_type' => 'status_changed',
+            'to_status' => 'in_review',
+            'actor_id' => $actor->getKey(),
+        ]);
+        $internshipEvent = $internshipRegistration->trackingEvents()->create([
+            'event_type' => 'status_changed',
+            'to_status' => 'in_review',
+            'actor_id' => $actor->getKey(),
+        ]);
+
+        $this->assertSame('staff', $staffEvent->application_type);
+        $this->assertSame('internship', $internshipEvent->application_type);
+        $this->assertInstanceOf(StaffRegistration::class, $staffEvent->application);
+        $this->assertInstanceOf(InternshipRegistration::class, $internshipEvent->application);
+        $this->assertSame($actor->getKey(), $staffEvent->actor->getKey());
+        $this->assertSame($actor->getKey(), $internshipEvent->actor->getKey());
+        $this->assertCount(2, $actor->applicationTrackingEvents);
+
+        $actor->delete();
+        $this->assertSame($actor->getKey(), $staffEvent->fresh()->actor->getKey());
+
+        $actor->forceDelete();
+        $this->assertNull($staffEvent->fresh()->actor_id);
+        $this->assertDatabaseHas('career_application_tracking_events', [
+            'id' => $staffEvent->getKey(),
+            'application_type' => 'staff',
+            'application_id' => $staffRegistration->getKey(),
+        ]);
     }
 
     public function test_applicant_must_choose_an_absence_reason_and_hrd_receives_it(): void
@@ -828,7 +916,7 @@ class CareerApplicationTest extends TestCase
         $this->actingAs($applicant);
 
         $response = $this->post(route('karir.apply.store'), [
-            'job_id' => 'internship-2',
+            'job_id' => 'internship-program-3',
             'full_name' => 'Indira Prastika',
             'email' => 'spoofed@example.test',
             'phone' => '+628123456789',
@@ -1138,6 +1226,62 @@ class CareerApplicationTest extends TestCase
 
         $response->assertSessionHasErrors('cv');
         $this->assertDatabaseCount('staff_registrations', 0);
+        $this->assertDatabaseCount('internship_registrations', 0);
+    }
+
+    public function test_oversized_cv_and_supporting_file_show_maximum_size_errors(): void
+    {
+        Storage::fake('private');
+        $this->actingAs($this->applicant());
+
+        $response = $this->from('/karir#apply/professional-0')->post(route('karir.apply.store'), [
+            'job_id' => 'professional-0',
+            'full_name' => 'Indira Prastika',
+            'email' => 'indira@example.test',
+            'phone' => '+628123456789',
+            'location' => 'Jakarta',
+            'date_of_birth' => '2002-05-10',
+            'cv' => UploadedFile::fake()->create('cv.pdf', 5121, 'application/pdf'),
+            'documents' => [
+                'transcript' => UploadedFile::fake()->create('transkrip.pdf', 10241, 'application/pdf'),
+            ],
+            'privacy_consent' => '1',
+        ]);
+
+        $response->assertSessionHasErrors(['cv', 'documents.transcript']);
+        $this->assertSame(
+            'Ukuran berkas CV melebihi batas maksimum 5 MB.',
+            session('errors')->first('cv')
+        );
+        $this->assertSame(
+            'Ukuran berkas pendukung melebihi batas maksimum 10 MB.',
+            session('errors')->first('documents.transcript')
+        );
+        $this->assertDatabaseCount('staff_registrations', 0);
+        $this->assertDatabaseCount('internship_registrations', 0);
+    }
+
+    public function test_cv_and_supporting_file_at_their_maximum_sizes_are_accepted(): void
+    {
+        Storage::fake('private');
+        $this->actingAs($this->applicant());
+
+        $response = $this->post(route('karir.apply.store'), [
+            'job_id' => 'professional-0',
+            'full_name' => 'Indira Prastika',
+            'email' => 'indira@example.test',
+            'phone' => '+628123456789',
+            'location' => 'Jakarta',
+            'date_of_birth' => '2002-05-10',
+            'cv' => UploadedFile::fake()->create('cv.pdf', 5 * 1024, 'application/pdf'),
+            'documents' => [
+                'transcript' => UploadedFile::fake()->create('transkrip.pdf', 10 * 1024, 'application/pdf'),
+            ],
+            'privacy_consent' => '1',
+        ]);
+
+        $response->assertSessionHas('application_submitted', true);
+        $this->assertDatabaseCount('staff_registrations', 1);
         $this->assertDatabaseCount('internship_registrations', 0);
     }
 

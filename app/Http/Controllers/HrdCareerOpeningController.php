@@ -7,21 +7,13 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 class HrdCareerOpeningController extends Controller
 {
     public function store(Request $request, string $type): RedirectResponse
     {
         $type = $this->validatedType($type);
-        try {
-            $validated = $this->validateOpening($request, $type);
-        } catch (ValidationException $exception) {
-            return redirect()
-                ->to(route('hrd.dashboard').'#'.$this->viewName($type))
-                ->withErrors($exception->errors())
-                ->withInput();
-        }
+        $validated = $this->validateOpening($request, $type);
         $validated['opening_key'] = $type.'-'.Str::slug($validated['title']).'-'.Str::lower(Str::random(6));
         $validated['type'] = $type;
         $validated['category'] = Str::slug($validated['title']);
@@ -37,14 +29,7 @@ class HrdCareerOpeningController extends Controller
     public function update(Request $request, CareerOpening $opening): RedirectResponse
     {
         $type = $this->validatedType((string) $opening->type);
-        try {
-            $validated = $this->validateOpening($request, $type);
-        } catch (ValidationException $exception) {
-            return redirect()
-                ->to(route('hrd.dashboard').'#'.$this->viewName($type))
-                ->withErrors($exception->errors())
-                ->withInput();
-        }
+        $validated = $this->validateOpening($request, $type);
         $validated['category'] = Str::slug($validated['title']);
         $validated['major'] = $type === 'internship' ? $validated['major'] : null;
         $validated['duration'] = $type === 'internship' ? $validated['duration'] : null;
