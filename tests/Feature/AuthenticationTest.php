@@ -795,7 +795,7 @@ class AuthenticationTest extends TestCase
 
         $this->get(route('home'))->assertSeeText('Akun Anda berhasil dihapus.');
         $this->assertGuest();
-        $this->assertSoftDeleted('users', ['id' => $user->id]);
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
         $this->assertDatabaseMissing('staff_registrations', ['id' => $application->id]);
         Storage::disk('private')->assertMissing($cvPath);
         Storage::disk('private')->assertMissing($ktpPath);

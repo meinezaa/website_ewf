@@ -177,7 +177,7 @@ class ProfileController extends Controller
                 ->where('applicant_id', $user->getKey())
                 ->orWhere('email', $email)
                 ->delete();
-            $user->delete();
+            $user->forceDelete();
         });
 
         Auth::logout();

@@ -62,6 +62,107 @@ class HrdDashboardTest extends TestCase
             ->assertSee('Tambah Lowongan');
     }
 
+    public function test_intern_data_filters_program_type_status_and_search_together(): void
+    {
+        $this->actingAs($this->createUser('HRD'));
+        InternshipRegistration::query()->create([
+            'full_name' => 'Peserta Magang Terpilih',
+            'email' => 'magang.filter@example.test',
+            'phone' => '+628123456789',
+            'registration_type' => 'Magang / Internship',
+            'status' => 'accepted',
+        ]);
+        InternshipRegistration::query()->create([
+            'full_name' => 'Peserta PKL Lain',
+            'email' => 'pkl.filter@example.test',
+            'phone' => '+628123456780',
+            'registration_type' => 'Praktik Kerja Lapangan (PKL)',
+            'status' => 'accepted',
+        ]);
+
+        $content = $this->get(route('hrd.dashboard', [
+            'view' => 'intern-data',
+            'internship_data_type' => 'magang',
+            'internship_data_status' => 'accepted',
+            'internship_data_q' => 'Terpilih',
+        ]))->assertOk()->getContent();
+        $sectionStart = strpos($content, 'id="view-intern-data"');
+        $nextSectionStart = strpos($content, 'id="view-documents"', $sectionStart);
+        $this->assertNotFalse($sectionStart);
+        $this->assertNotFalse($nextSectionStart);
+        $section = substr($content, $sectionStart, $nextSectionStart - $sectionStart);
+        $this->assertStringContainsString('data-name="Peserta Magang Terpilih"', $section);
+        $this->assertStringContainsString('data-program-type="magang"', $section);
+        $this->assertStringNotContainsString('data-name="Peserta PKL Lain"', $section);
+    }
+
+    public function test_completed_status_filters_are_split_by_magang_and_pkl(): void
+    {
+        $this->actingAs($this->createUser('HRD'));
+        InternshipRegistration::query()->create([
+            'full_name' => 'Peserta Magang Selesai',
+            'email' => 'magang.completed-filter@example.test',
+            'phone' => '+628123456789',
+            'registration_type' => 'Magang / Internship',
+            'status' => 'completed',
+        ]);
+        InternshipRegistration::query()->create([
+            'full_name' => 'Peserta PKL Selesai',
+            'email' => 'pkl.completed-filter@example.test',
+            'phone' => '+628123456780',
+            'registration_type' => 'Praktik Kerja Lapangan (PKL)',
+            'status' => 'completed',
+        ]);
+
+        foreach ([
+            'completed_magang' => ['Peserta Magang Selesai', 'Peserta PKL Selesai', 'magang'],
+            'completed_pkl' => ['Peserta PKL Selesai', 'Peserta Magang Selesai', 'pkl'],
+        ] as $status => [$includedName, $excludedName, $category]) {
+            $content = $this->get(route('hrd.dashboard', [
+                'view' => 'intern-data',
+                'internship_data_status' => $status,
+            ]))->assertOk()->getContent();
+            $sectionStart = strpos($content, 'id="view-intern-data"');
+            $nextSectionStart = strpos($content, 'id="view-documents"', $sectionStart);
+            $section = substr($content, $sectionStart, $nextSectionStart - $sectionStart);
+            $this->assertStringContainsString('data-name="'.$includedName.'"', $section);
+            $this->assertStringContainsString('data-program-type="'.$category.'"', $section);
+            $this->assertStringNotContainsString('data-name="'.$excludedName.'"', $section);
+        }
+    }
+
+    public function test_saved_document_rows_are_tagged_by_actual_document_type(): void
+    {
+        Storage::fake('private');
+        $this->actingAs($this->createUser('HRD'));
+        $certificatePath = 'career-applications/certificate-owner/issued/certificate.pdf';
+        $loaPath = 'career-applications/loa-owner/issued/loa.pdf';
+        Storage::disk('private')->put($certificatePath, 'certificate');
+        Storage::disk('private')->put($loaPath, 'loa');
+        InternshipRegistration::query()->create([
+            'full_name' => 'Penerima Sertifikat',
+            'email' => 'certificate.filter@example.test',
+            'phone' => '+628123456789',
+            'registration_type' => 'Magang / Internship',
+            'status' => 'completed',
+            'certificate_path' => $certificatePath,
+        ]);
+        InternshipRegistration::query()->create([
+            'full_name' => 'Penerima LoA',
+            'email' => 'loa.filter@example.test',
+            'phone' => '+628123456780',
+            'registration_type' => 'Praktik Kerja Lapangan (PKL)',
+            'status' => 'accepted',
+            'loa_path' => $loaPath,
+        ]);
+
+        $this->get(route('hrd.dashboard', ['view' => 'documents']))
+            ->assertOk()
+            ->assertSee('data-document-type="certificate"', false)
+            ->assertSee('data-document-type="loa"', false)
+            ->assertSee('name="document_type_filter"', false);
+    }
+
     public function test_hrd_can_add_a_professional_opening_from_the_dashboard_form(): void
     {
         $this->actingAs($this->createUser('HRD'))
@@ -348,6 +449,33 @@ class HrdDashboardTest extends TestCase
             'from_status' => 'pending',
             'to_status' => 'in_review',
             'actor_id' => $hrd->getKey(),
+        ]);
+    }
+
+    public function test_completing_a_pkl_uses_pkl_label_and_keeps_shared_database_status(): void
+    {
+        $hrd = $this->createUser('HRD');
+        $application = InternshipRegistration::query()->create([
+            'full_name' => 'Peserta PKL Aktif',
+            'email' => 'pkl.completion-stage@example.test',
+            'phone' => '+628123456789',
+            'registration_type' => 'Praktik Kerja Lapangan (PKL)',
+            'status' => 'accepted',
+        ]);
+
+        $this->actingAs($hrd)
+            ->postJson(route('hrd.application.status', ['internship', $application->getKey()]), [
+                'status' => 'completed',
+            ])
+            ->assertOk()
+            ->assertJson([
+                'status' => 'completed',
+                'label' => 'Selesai PKL',
+            ]);
+
+        $this->assertDatabaseHas('internship_registrations', [
+            'id' => $application->getKey(),
+            'status' => 'completed',
         ]);
     }
 

@@ -1,3 +1,4 @@
+
 <?php
 
 use Illuminate\Database\Migrations\Migration;
@@ -8,6 +9,7 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // Lewati pembuatan jika tabel sudah tersedia.
         if (Schema::hasTable('activity_logs')) {
             return;
         }
@@ -23,6 +25,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        // This migration may adopt an existing table, so rollback must preserve its data.
+        // Tidak menghapus tabel agar data aktivitas tetap aman.
     }
 };
