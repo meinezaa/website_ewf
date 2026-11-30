@@ -134,8 +134,10 @@ class AdminDashboardTest extends TestCase
         $this->assertNull($ancestor, 'The logout form must not be nested inside the profile update form.');
 
         $this->post(route('logout'))
-            ->assertRedirect(route('home'));
+            ->assertRedirect(route('home'))
+            ->assertHeader('Cache-Control', 'max-age=0, must-revalidate, no-cache, no-store, private');
         $this->assertGuest();
+        $this->get(route('admin.dashboard'))->assertRedirect(route('login'));
     }
 
     public function test_admin_routes_require_login_and_admin_role(): void

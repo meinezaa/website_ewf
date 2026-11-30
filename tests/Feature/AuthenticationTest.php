@@ -39,7 +39,9 @@ class AuthenticationTest extends TestCase
             ->assertDontSee('<style', false)
             ->assertSee('name="remember"', false)
             ->assertSeeText('Ingat saya')
-            ->assertSee('name="password"', false);
+            ->assertSee('name="password"', false)
+            ->assertSee(route('home'), false)
+            ->assertSeeText('Kembali ke beranda');
     }
 
     protected function setUp(): void

@@ -74,6 +74,7 @@
                 <button class="btn" type="submit" id="submitBtn"><span>Masuk</span></button>
             </form>
 
+            <a class="home-link" href="{{ route('home') }}"><i class="bi bi-house-door" aria-hidden="true"></i>Kembali ke beranda</a>
             <p class="switch">Belum punya akun? <a href="{{ $urlDaftar }}" data-go="daftar">Buat akun</a></p>
         </section>
 

@@ -11,6 +11,7 @@ use App\Http\Controllers\HrdDashboardController;
 use App\Http\Controllers\HrdCareerOpeningController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Middleware\EnsureAdmin;
+use App\Http\Middleware\PreventAuthenticatedResponseCaching;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [HomeController::class, 'index'])->name('home');
@@ -39,7 +40,7 @@ Route::middleware('guest')->group(function (): void {
     Route::post('/daftar', [AuthController::class, 'register'])->middleware('throttle:5,1')->name('daftar.store');
 });
 
-Route::middleware('auth')->group(function (): void {
+Route::middleware(['auth', PreventAuthenticatedResponseCaching::class])->group(function (): void {
     Route::middleware(EnsureAdmin::class)->prefix('admin')->name('admin.')->group(function (): void {
         Route::get('/', DashboardAdminController::class)->name('dashboard');
         Route::get('/users', [AdminUsersController::class, 'index'])->name('users.index');
@@ -102,7 +103,7 @@ Route::middleware('auth')->group(function (): void {
         ->name('karir.apply.store');
 });
 
-Route::middleware(['auth', 'hrd'])->group(function (): void {
+Route::middleware(['auth', PreventAuthenticatedResponseCaching::class, 'hrd'])->group(function (): void {
     Route::post('/hrd/lowongan/{type}', [HrdCareerOpeningController::class, 'store'])->whereIn('type', ['professional', 'internship'])->name('hrd.openings.store');
     Route::put('/hrd/lowongan/{opening}', [HrdCareerOpeningController::class, 'update'])->whereNumber('opening')->name('hrd.openings.update');
     Route::delete('/hrd/lowongan/{opening}', [HrdCareerOpeningController::class, 'destroy'])->whereNumber('opening')->name('hrd.openings.destroy');

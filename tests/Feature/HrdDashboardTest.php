@@ -793,11 +793,20 @@ class HrdDashboardTest extends TestCase
 
     public function test_hrd_logout_redirects_to_the_shared_login_page(): void
     {
-        $this->actingAs($this->createUser('HRD'))
-            ->post(route('logout'))
-            ->assertRedirect(route('login'));
+        $user = $this->createUser('HRD');
+
+        $this->actingAs($user)
+            ->get(route('hrd.dashboard'))
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'max-age=0, must-revalidate, no-cache, no-store, private')
+            ->assertHeader('Pragma', 'no-cache');
+
+        $this->post(route('logout'))
+            ->assertRedirect(route('login'))
+            ->assertHeader('Cache-Control', 'max-age=0, must-revalidate, no-cache, no-store, private');
 
         $this->assertGuest();
+        $this->get(route('hrd.dashboard'))->assertRedirect(route('login'));
     }
 
     public function test_hrd_can_save_profile_changes_to_the_server(): void
