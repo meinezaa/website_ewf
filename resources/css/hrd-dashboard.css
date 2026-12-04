@@ -1149,7 +1149,6 @@
 .legend-blue { background: #567ba5; }
 .legend-light { background: #aac1db; }
 .legend-pkl { background: #d49a62; }
-.legend-unclassified { background: #9c85b7; }
 
 .hrd-chart-legend > b {
     display: flex;
@@ -1223,7 +1222,6 @@
 .hrd-line--staff { stroke: #587da6; }
 .hrd-line--magang { stroke: #a8bfd8; stroke-width: 2.2; }
 .hrd-line--pkl { stroke: #d49a62; stroke-width: 2.2; }
-.hrd-line--unclassified { stroke: #9c85b7; stroke-width: 2.2; stroke-dasharray: 4 3; }
 .hrd-chart-point { fill: #fff; stroke: #587da6; stroke-width: 3; }
 
 .hrd-chart-x {
@@ -1257,18 +1255,32 @@
 
 .hrd-donut {
     display: grid;
-    width: 115px;
-    height: 115px;
+    width: 180px;
+    height: 180px;
     flex: 0 0 auto;
     place-items: center;
+    padding: 0;
+    border: 0;
     border-radius: 50%;
     background: conic-gradient(#6689b1 0 34.5%, #9db4cf 34.5% 60.6%, #83ad98 60.6% 84.5%, #c98b8b 84.5% 100%);
+    cursor: pointer;
+    appearance: none;
+    transition: transform .18s ease, box-shadow .18s ease;
 }
 
-.hrd-donut > div {
+.hrd-donut:hover {
+    transform: scale(1.025);
+}
+
+.hrd-donut:focus-visible {
+    outline: 3px solid #54769c;
+    outline-offset: 4px;
+}
+
+.hrd-donut-center {
     display: grid;
-    width: 81px;
-    height: 81px;
+    width: 132px;
+    height: 132px;
     align-content: center;
     justify-items: center;
     border-radius: 50%;
@@ -1277,11 +1289,11 @@
 
 .hrd-donut strong {
     color: #34485f;
-    font-size: 20px;
+    font-size: 25px;
     letter-spacing: -.6px;
 }
 
-.hrd-donut span {
+.hrd-donut-total-label {
     margin-top: 2px;
     color: #98a3b1;
     font-size: 8px;
@@ -3530,7 +3542,7 @@ html.hrd-motion-ready .hrd-view [data-hrd-reveal].is-visible {
     font-size: 10px;
 }
 
-.hrd-body .hrd-donut span {
+.hrd-body .hrd-donut-total-label {
     font-size: 9px;
 }
 
@@ -3880,6 +3892,12 @@ html.hrd-motion-ready .hrd-view [data-hrd-reveal].is-visible {
     background: #fff;
 }
 
+.hrd-preview-stage.is-docx {
+    display: block;
+    padding: 18px;
+    text-align: initial;
+}
+
 @media (max-width: 600px) {
     .hrd-preview-dialog {
         width: calc(100vw - 20px);
@@ -4173,8 +4191,7 @@ html.hrd-motion-ready .hrd-view [data-hrd-reveal].is-visible {
 }
 
 .hrd-body .hrd-line--magang,
-.hrd-body .hrd-line--pkl,
-.hrd-body .hrd-line--unclassified {
+.hrd-body .hrd-line--pkl {
     stroke-width: 2.7;
 }
 
@@ -4185,7 +4202,6 @@ html.hrd-motion-ready .hrd-view [data-hrd-reveal].is-visible {
 .hrd-chart-point--staff { stroke: #587da6; }
 .hrd-chart-point--magang { stroke: #8ca9c8; }
 .hrd-chart-point--pkl { stroke: #d49a62; }
-.hrd-chart-point--unclassified { stroke: #9c85b7; }
 
 .hrd-body .hrd-status-panel {
     padding: 22px;
@@ -4196,9 +4212,62 @@ html.hrd-motion-ready .hrd-view [data-hrd-reveal].is-visible {
 }
 
 .hrd-body .hrd-status-panel .hrd-donut-wrap {
-    gap: 22px;
+    flex-direction: column;
+    gap: 16px;
     margin: 22px 0 21px;
+    align-items: center;
 }
+
+.hrd-body .hrd-category-legend {
+    display: grid;
+    width: min(100%, 240px);
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    color: #64758c;
+    font-size: 11px;
+    list-style: none;
+}
+
+.hrd-body .hrd-category-legend li {
+    display: block;
+}
+
+.hrd-body .hrd-category-legend-button {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+}
+
+.hrd-body .hrd-category-legend-button:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid #7695b7;
+    outline-offset: 3px;
+}
+
+.hrd-body .hrd-category-legend strong {
+    color: #40546c;
+    font-size: 11px;
+}
+
+.hrd-body .hrd-category-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+}
+
+.hrd-category-dot--staff { background: #557cae; }
+.hrd-category-dot--magang { background: #438d82; }
+.hrd-category-dot--pkl { background: #d49a62; }
 
 .hrd-body .hrd-status-breakdown {
     min-width: 680px;
@@ -4208,13 +4277,13 @@ html.hrd-motion-ready .hrd-view [data-hrd-reveal].is-visible {
     height: 42px;
     padding: 0 12px;
     color: #8492a2;
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .hrd-body .hrd-status-breakdown tbody td {
     height: 48px;
     padding: 8px 12px;
-    font-size: 13px;
+    font-size: 14px;
 }
 
 .hrd-body .hrd-status-breakdown thead th:not(:first-child),
@@ -4230,6 +4299,159 @@ html.hrd-motion-ready .hrd-view [data-hrd-reveal].is-visible {
 .hrd-body .hrd-status-panel .hrd-table-wrap {
     margin-top: 4px;
     padding-bottom: 5px;
+}
+
+.hrd-body .hrd-category-cards {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.hrd-body .hrd-category-card {
+    display: grid;
+    justify-items: start;
+    gap: 7px;
+    min-width: 0;
+    padding: 20px;
+    border: 1px solid #e8edf2;
+    border-left: 4px solid var(--category-color);
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 8px 24px #23374b08;
+    color: #42566f;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+    transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+
+.hrd-body .hrd-category-card:hover,
+.hrd-body .hrd-category-card:focus-visible {
+    border-color: var(--category-color);
+    box-shadow: 0 12px 28px #23374b12;
+    outline: none;
+    transform: translateY(-2px);
+}
+
+.hrd-body .hrd-category-card--staff { --category-color: #557cae; }
+.hrd-body .hrd-category-card--magang { --category-color: #438d82; }
+.hrd-body .hrd-category-card--pkl { --category-color: #d49a62; }
+
+.hrd-body .hrd-category-card-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #34485f;
+    font-size: 17px;
+    font-weight: 750;
+}
+
+.hrd-body .hrd-category-card-heading i {
+    color: var(--category-color);
+}
+
+.hrd-body .hrd-category-card-total {
+    margin-top: 5px;
+    color: var(--category-color);
+    font-size: 32px;
+    line-height: 1;
+}
+
+.hrd-body .hrd-category-card-caption {
+    color: #8b98a8;
+    font-size: 14px;
+}
+
+.hrd-body .hrd-category-card-statuses {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 16px;
+    width: 100%;
+    margin-top: 8px;
+    color: #77869a;
+    font-size: 14px;
+}
+
+.hrd-body .hrd-category-card-statuses b {
+    color: #42566f;
+}
+
+.hrd-body .hrd-category-card-link {
+    display: flex;
+    align-items: center;
+    justify-self: end;
+    margin-top: 6px;
+    color: var(--category-color);
+    font-size: 14px;
+    font-weight: 700;
+    text-align: right;
+}
+
+.hrd-body .hrd-category-breakdown {
+    padding: 22px;
+}
+
+.hrd-body .hrd-category-breakdown .hrd-panel-heading {
+    margin-bottom: 12px;
+}
+
+.hrd-body .hrd-category-breakdown .hrd-panel-heading h2 {
+    font-size: 16px;
+}
+
+.hrd-body .hrd-category-breakdown .hrd-panel-heading p {
+    font-size: 13px;
+}
+
+.hrd-body .hrd-status-count {
+    min-width: 34px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #64758c;
+    cursor: pointer;
+    font: inherit;
+    transition: background .16s ease, color .16s ease;
+}
+
+.hrd-body .hrd-status-count:not(:disabled):hover,
+.hrd-body .hrd-status-count:not(:disabled):focus-visible {
+    background: #eaf0f6;
+    color: #345b83;
+    outline: none;
+}
+
+.hrd-body .hrd-status-count:disabled {
+    color: #a7b0bc;
+    cursor: default;
+}
+
+.hrd-body .hrd-status-count--total {
+    color: #40546c;
+}
+
+.hrd-body .hrd-person-name {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+}
+
+.hrd-body .hrd-person-name:hover strong,
+.hrd-body .hrd-person-name:focus-visible strong {
+    color: #54769c;
+    text-decoration: underline;
+}
+
+.hrd-body .hrd-person-name:focus-visible {
+    border-radius: 3px;
+    outline: 2px solid #7695b7;
+    outline-offset: 3px;
 }
 
 .hrd-body .hrd-empty-row td {
@@ -4338,6 +4560,15 @@ html.hrd-motion-ready .hrd-view [data-hrd-reveal].is-visible {
 
     .hrd-body .hrd-status-panel {
         padding: 18px 14px;
+    }
+
+    .hrd-body .hrd-category-cards {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
+
+    .hrd-body .hrd-category-card {
+        padding: 16px;
     }
 
     .hrd-body .hrd-stat-card {

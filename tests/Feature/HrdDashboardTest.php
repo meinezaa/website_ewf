@@ -131,6 +131,89 @@ class HrdDashboardTest extends TestCase
         }
     }
 
+    public function test_dashboard_status_filters_include_the_matching_category_and_completed_programs(): void
+    {
+        $this->actingAs($this->createUser('HRD'));
+        InternshipRegistration::query()->create([
+            'full_name' => 'Magang Sudah Selesai',
+            'email' => 'magang.expired@example.test',
+            'phone' => '+628123456789',
+            'registration_type' => 'Magang / Internship',
+            'status' => 'accepted',
+            'end_date' => now()->subDay()->toDateString(),
+        ]);
+        InternshipRegistration::query()->create([
+            'full_name' => 'Magang Masih Berjalan',
+            'email' => 'magang.active@example.test',
+            'phone' => '+628123456780',
+            'registration_type' => 'Magang / Internship',
+            'status' => 'accepted',
+            'end_date' => now()->addDay()->toDateString(),
+        ]);
+        InternshipRegistration::query()->create([
+            'full_name' => 'Pendaftar Belum Terkategori',
+            'email' => 'unclassified@example.test',
+            'phone' => '+628123456781',
+            'status' => 'pending',
+        ]);
+        InternshipRegistration::query()->create([
+            'full_name' => 'Pendaftar PKL',
+            'email' => 'pkl.pending@example.test',
+            'phone' => '+628123456782',
+            'registration_type' => 'Praktik Kerja Lapangan (PKL)',
+            'status' => 'pending',
+        ]);
+
+        $this->get(route('hrd.dashboard'))
+            ->assertOk()
+            ->assertSee('id="hrdStatusDonut" type="button" data-category-detail-url=', false)
+            ->assertSee('Keterangan warna kategori pendaftar')
+            ->assertSee('data-category-total="staff"', false)
+            ->assertSee('data-category-detail="staff"', false)
+            ->assertSee('class="hrd-status-count" type="button" data-category="magang" data-status="pending"', false)
+            ->assertDontSee('data-view="category-details" data-label="Kategori Pendaftar"', false)
+            ->assertDontSee('data-category-applicants="unclassified"', false)
+            ->assertDontSee('hrd-category-dot--unclassified')
+            ->assertDontSee('Kembali ke dashboard')
+            ->assertDontSee('Klik grafik untuk menyembunyikan rincian kategori');
+
+        $categoryContent = $this->get(route('hrd.dashboard', [
+            'view' => 'category-details',
+            'category' => 'pkl',
+        ]))->assertOk()->getContent();
+        $categorySectionStart = strpos($categoryContent, 'id="view-category-details"');
+        $categoryNextSectionStart = strpos($categoryContent, 'id="view-staff-applicants"', $categorySectionStart);
+        $categorySection = substr($categoryContent, $categorySectionStart, $categoryNextSectionStart - $categorySectionStart);
+        $this->assertStringContainsString('Rincian pendaftar PKL', $categorySection);
+        $this->assertStringContainsString('data-category-applicants="pkl"', $categorySection);
+        $this->assertStringNotContainsString('data-category-applicants="magang"', $categorySection);
+        $this->assertStringContainsString('Lihat daftar kandidat', $categorySection);
+        $this->assertStringNotContainsString('bi-arrow-right', $categorySection);
+
+        $completedContent = $this->get(route('hrd.dashboard', [
+            'view' => 'intern-applicants',
+            'internship_status' => 'completed',
+            'internship_category' => 'magang',
+        ]))->assertOk()->getContent();
+        $completedSectionStart = strpos($completedContent, 'id="view-intern-applicants"');
+        $completedNextSectionStart = strpos($completedContent, 'id="view-intern-data"', $completedSectionStart);
+        $completedSection = substr($completedContent, $completedSectionStart, $completedNextSectionStart - $completedSectionStart);
+        $this->assertStringContainsString('data-name="Magang Sudah Selesai"', $completedSection);
+        $this->assertStringNotContainsString('data-name="Magang Masih Berjalan"', $completedSection);
+
+        $pklContent = $this->get(route('hrd.dashboard', [
+            'view' => 'intern-applicants',
+            'internship_status' => 'pending',
+            'internship_category' => 'pkl',
+        ]))->assertOk()->getContent();
+        $pklSectionStart = strpos($pklContent, 'id="view-intern-applicants"');
+        $pklNextSectionStart = strpos($pklContent, 'id="view-intern-data"', $pklSectionStart);
+        $pklSection = substr($pklContent, $pklSectionStart, $pklNextSectionStart - $pklSectionStart);
+        $this->assertStringContainsString('data-name="Pendaftar PKL"', $pklSection);
+        $this->assertStringNotContainsString('data-name="Pendaftar Belum Terkategori"', $pklSection);
+        $this->assertStringContainsString('class="hrd-person-name" type="button" data-open-details', $pklSection);
+    }
+
     public function test_saved_document_rows_are_tagged_by_actual_document_type(): void
     {
         Storage::fake('private');

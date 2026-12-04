@@ -2,10 +2,10 @@
     @php
         $hour = now()->hour;
         $greeting = $hour < 11 ? 'Selamat pagi' : ($hour < 15 ? 'Selamat siang' : ($hour < 18 ? 'Selamat sore' : 'Selamat malam'));
-        $pendingEnd = $statusStats['pending_percent'];
-        $reviewEnd = $pendingEnd + $statusStats['in_review_percent'];
-        $acceptedEnd = $reviewEnd + $statusStats['accepted_percent'];
-        $completedEnd = $acceptedEnd + $statusStats['completed_percent'];
+        $categoryTotal = $statusStats['staff_total'] + $statusStats['magang_total'] + $statusStats['pkl_total'];
+        $staffEnd = $categoryTotal ? $statusStats['staff_total'] / $categoryTotal * 100 : 0;
+        $magangEnd = $staffEnd + ($categoryTotal ? $statusStats['magang_total'] / $categoryTotal * 100 : 0);
+        $pklEnd = $categoryTotal ? 100 : 0;
     @endphp
     <div class="hrd-page-heading">
         <div>
@@ -88,7 +88,7 @@
                 <div><h2>Tren pendaftar</h2><p>Perkembangan pendaftar berdasarkan tanggal pendaftaran</p></div>
                 <label class="hrd-select-wrap"><select id="hrdTrendPeriod" aria-label="Periode grafik"><option value="6">6 bulan terakhir</option><option value="12">12 bulan terakhir</option></select><i class="bi bi-chevron-down" aria-hidden="true"></i></label>
             </div>
-            <div class="hrd-chart-legend"><span><i class="legend-blue"></i>Staf</span><span><i class="legend-light"></i>Magang</span><span><i class="legend-pkl"></i>PKL</span><span><i class="legend-unclassified"></i>Belum dikategorikan</span><b id="hrdTrendComparison">Berdasarkan data pendaftaran</b></div>
+            <div class="hrd-chart-legend"><span><i class="legend-blue"></i>Staf</span><span><i class="legend-light"></i>Magang</span><span><i class="legend-pkl"></i>PKL</span><b id="hrdTrendComparison">Berdasarkan data pendaftaran</b></div>
             <div class="hrd-chart">
                 <div class="hrd-chart-y" id="hrdTrendYAxis"><span>0</span><span>0</span><span>0</span><span>0</span><span>0</span></div>
                 <div class="hrd-chart-plot">
@@ -100,11 +100,9 @@
                         <path class="hrd-line hrd-line--staff" d="M0 210 L700 210"/>
                         <path class="hrd-line hrd-line--magang" d="M0 210 L700 210"/>
                         <path class="hrd-line hrd-line--pkl" d="M0 210 L700 210"/>
-                        <path class="hrd-line hrd-line--unclassified" d="M0 210 L700 210"/>
                         <circle id="hrdTrendPointStaff" cx="0" cy="210" r="5" class="hrd-chart-point hrd-chart-point--staff"/>
                         <circle id="hrdTrendPointMagang" cx="0" cy="210" r="5" class="hrd-chart-point hrd-chart-point--magang"/>
                         <circle id="hrdTrendPointPkl" cx="0" cy="210" r="5" class="hrd-chart-point hrd-chart-point--pkl"/>
-                        <circle id="hrdTrendPointUnclassified" cx="0" cy="210" r="5" class="hrd-chart-point hrd-chart-point--unclassified"/>
                     </svg>
                     <div class="hrd-chart-x" id="hrdTrendXAxis"></div>
                 </div>
@@ -113,13 +111,17 @@
         </section>
 
         <section class="hrd-panel hrd-status-panel">
-            <div class="hrd-panel-heading"><div><h2>Status pendaftar</h2><p><span data-dashboard-stat="total">{{ number_format($statusStats['total'], 0, ',', '.') }}</span> pendaftar terdaftar</p></div></div>
-            <div class="hrd-donut-wrap"><div class="hrd-donut" id="hrdStatusDonut" style="background: conic-gradient(#b29262 0 {{ $pendingEnd }}%, #6487ad {{ $pendingEnd }}% {{ $reviewEnd }}%, #76a98e {{ $reviewEnd }}% {{ $acceptedEnd }}%, #438d82 {{ $acceptedEnd }}% {{ $completedEnd }}%, #ad7373 {{ $completedEnd }}% 100%);"><div><strong data-dashboard-stat="total">{{ number_format($statusStats['total'], 0, ',', '.') }}</strong><span>Total</span></div></div><div class="hrd-donut-note">Ringkasan semua pendaftar</div></div>
-            <div class="hrd-table-wrap"><table class="hrd-table hrd-status-breakdown"><thead><tr><th>KATEGORI</th><th>MENUNGGU</th><th>DI PROSES</th><th>DITERIMA</th><th>SELESAI</th><th>DITOLAK</th><th>TOTAL</th></tr></thead><tbody id="hrdStatusBreakdown">
-                @foreach ($categoryStatusRows as $row)
-                    <tr><td>{{ $row['label'] }}</td><td>{{ number_format($row['pending'], 0, ',', '.') }}</td><td>{{ number_format($row['in_review'], 0, ',', '.') }}</td><td>{{ number_format($row['accepted'], 0, ',', '.') }}</td><td>{{ number_format($row['completed'], 0, ',', '.') }}</td><td>{{ number_format($row['rejected'], 0, ',', '.') }}</td><td><strong>{{ number_format($row['total'], 0, ',', '.') }}</strong></td></tr>
-                @endforeach
-            </tbody></table></div>
+            <div class="hrd-panel-heading"><div><h2>Status pendaftar</h2><p><span data-category-chart-total>{{ number_format($categoryTotal, 0, ',', '.') }}</span> pendaftar terdaftar</p></div></div>
+            <div class="hrd-donut-wrap">
+                <button class="hrd-donut" id="hrdStatusDonut" type="button" data-category-detail-url="{{ route('hrd.dashboard') }}" aria-label="Pilih segmen grafik untuk membuka rincian kategori pendaftar" style="background: {{ $categoryTotal ? 'conic-gradient(#557cae 0 '.$staffEnd.'%, #438d82 '.$staffEnd.'% '.$magangEnd.'%, #d49a62 '.$magangEnd.'% '.$pklEnd.'%)' : '#edf0f4' }};">
+                    <span class="hrd-donut-center"><strong data-category-chart-total>{{ number_format($categoryTotal, 0, ',', '.') }}</strong><span class="hrd-donut-total-label">Kategori</span></span>
+                </button>
+                <ul class="hrd-category-legend" aria-label="Keterangan warna kategori pendaftar">
+                    <li><button class="hrd-category-legend-button" type="button" data-category-detail="staff" aria-label="Buka rincian kategori Staf"><span class="hrd-category-dot hrd-category-dot--staff" aria-hidden="true"></span><span>Staf</span><strong data-category-total="staff">{{ number_format($statusStats['staff_total'], 0, ',', '.') }}</strong></button></li>
+                    <li><button class="hrd-category-legend-button" type="button" data-category-detail="magang" aria-label="Buka rincian kategori Magang"><span class="hrd-category-dot hrd-category-dot--magang" aria-hidden="true"></span><span>Magang</span><strong data-category-total="magang">{{ number_format($statusStats['magang_total'], 0, ',', '.') }}</strong></button></li>
+                    <li><button class="hrd-category-legend-button" type="button" data-category-detail="pkl" aria-label="Buka rincian kategori PKL"><span class="hrd-category-dot hrd-category-dot--pkl" aria-hidden="true"></span><span>PKL</span><strong data-category-total="pkl">{{ number_format($statusStats['pkl_total'], 0, ',', '.') }}</strong></button></li>
+                </ul>
+            </div>
         </section>
     </div>
 
@@ -128,7 +130,7 @@
         <div class="hrd-table-wrap"><table class="hrd-table"><thead><tr><th>NAMA KANDIDAT</th><th>POSISI / PROGRAM</th><th>TANGGAL DAFTAR</th><th>STATUS</th><th></th></tr></thead><tbody id="hrdRecentApplications">
             @forelse ($recentApplications as $application)
                 <tr data-name="{{ $application['name'] }}" data-position="{{ $application['position'] }}" data-period="{{ $application['period'] }}" data-status="{{ $application['status'] }}">
-                    <td><div class="hrd-person-cell"><span class="hrd-avatar hrd-avatar--blue">@if ($application['photo_url'])<img src="{{ $application['photo_url'] }}" alt="" loading="lazy" decoding="async">@else{{ $application['initials'] }}@endif</span><span><strong>{{ $application['name'] }}</strong><small>{{ $application['email'] }}</small></span></div></td>
+                    <td><div class="hrd-person-cell"><span class="hrd-avatar hrd-avatar--blue">@if ($application['photo_url'])<img src="{{ $application['photo_url'] }}" alt="" loading="lazy" decoding="async">@else{{ $application['initials'] }}@endif</span><span><button class="hrd-person-name" type="button" data-open-details><strong>{{ $application['name'] }}</strong></button><small>{{ $application['email'] }}</small></span></div></td>
                     <td>{{ $application['position'] }}<small class="hrd-cell-sub">{{ $application['type_label'] }} · {{ $application['location'] }}</small></td>
                     <td>{{ $application['joined'] }}</td>
                     <td><span class="hrd-badge {{ $application['status_class'] }}" data-status-badge><i></i>{{ $application['status_label'] }}</span></td>

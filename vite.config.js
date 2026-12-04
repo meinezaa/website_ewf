@@ -12,6 +12,7 @@ export default defineConfig({
                 'resources/css/auth-transitions.css',
                 'resources/css/admin.css',
                 'resources/js/app.js',
+                'resources/js/hrd-document-preview.js',
             ],
             refresh: true,
         }),

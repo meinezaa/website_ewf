@@ -763,14 +763,13 @@
                                     <div class="apply-repeat-item" data-repeat-item>
                                         <button class="apply-remove" type="button" aria-label="Hapus pendidikan" data-remove-row><i class="bi bi-x-lg"></i></button>
                                         <div class="apply-form-grid">
-                                            <div class="apply-field" data-internship-only hidden><label>Jenjang pendidikan</label><select name="education[0][level]" data-internship-required><option value="" hidden @selected(!old('education.0.level'))>Pilih jenjang</option>@foreach(['SMA','SMK','D1','D2','D3','D4','S1','S2','Lainnya'] as $educationLevel)<option value="{{ $educationLevel }}" @selected(old('education.0.level') === $educationLevel)>{{ $educationLevel }}</option>@endforeach</select></div>
+                                            <div class="apply-field"><label>Jenjang pendidikan</label><select name="education[0][level]" data-internship-required><option value="" hidden @selected(!old('education.0.level'))>Pilih jenjang</option>@foreach(['SMA','SMK','D1','D2','D3','D4','S1','S2','Lainnya'] as $educationLevel)<option value="{{ $educationLevel }}" @selected(old('education.0.level') === $educationLevel)>{{ $educationLevel }}</option>@endforeach</select></div>
                                             <div class="apply-field"><label>Nama asal sekolah/perguruan tinggi</label><input name="education[0][institution]" value="{{ old('education.0.institution') }}" maxlength="180" placeholder="Contoh: SMA Negeri 1 Jakarta / Universitas Indonesia" data-internship-required></div>
                                             <div class="apply-field"><label>Jurusan/program studi</label><input name="education[0][major]" value="{{ old('education.0.major') }}" maxlength="150" placeholder="Contoh: Akuntansi" data-internship-required></div>
-                                            <div class="apply-field" data-internship-only hidden><label>Status pendidikan</label><select name="education[0][status]" data-internship-required><option value="" hidden @selected(!old('education.0.status'))>Pilih status</option><option value="Sedang berlangsung" @selected(old('education.0.status') === 'Sedang berlangsung')>Sedang berlangsung</option><option value="Sudah lulus" @selected(old('education.0.status') === 'Sudah lulus')>Sudah lulus</option></select></div>
-                                            <div class="apply-field" data-internship-only hidden><label>Tahun masuk</label><input type="number" name="education[0][start_year]" min="1950" max="{{ now()->year + 1 }}" placeholder="Contoh: {{ now()->year - 3 }}" data-internship-required></div>
-                                            <div class="apply-field" data-internship-only hidden><label>Tahun lulus/perkiraan lulus</label><input type="number" name="education[0][completion_year]" min="1950" max="{{ now()->year + 10 }}" placeholder="Contoh: {{ now()->year + 1 }}" data-internship-required></div>
-                                            <div class="apply-field" data-professional-only><label>Tahun lulus</label><input name="education[0][year]" value="{{ old('education.0.year') }}" maxlength="20" placeholder="Contoh: 2024"></div>
-                                            <div class="apply-field"><label>IPK/nilai rata-rata (opsional)</label><input type="number" name="education[0][gpa]" min="0" max="4" step="0.01" placeholder="Contoh: 3.75"></div>
+                                            <div class="apply-field"><label>Status pendidikan</label><select name="education[0][status]" data-internship-required><option value="" hidden @selected(!old('education.0.status'))>Pilih status</option><option value="Sedang berlangsung" @selected(old('education.0.status') === 'Sedang berlangsung')>Sedang berlangsung</option><option value="Sudah lulus" @selected(old('education.0.status') === 'Sudah lulus')>Sudah lulus</option></select></div>
+                                            <div class="apply-field"><label>Tahun masuk</label><input type="number" name="education[0][start_year]" min="1950" max="{{ now()->year + 1 }}" value="{{ old('education.0.start_year') }}" placeholder="Contoh: {{ now()->year - 3 }}" data-internship-required></div>
+                                            <div class="apply-field"><label>Tahun lulus/perkiraan lulus</label><input type="number" name="education[0][completion_year]" min="1950" max="{{ now()->year + 10 }}" value="{{ old('education.0.completion_year') }}" placeholder="Contoh: {{ now()->year + 1 }}" data-internship-required></div>
+                                            <div class="apply-field"><label>IPK/nilai rata-rata (opsional)</label><input type="number" name="education[0][gpa]" value="{{ old('education.0.gpa') }}" min="0" max="4" step="0.01" placeholder="Contoh: 3.75"></div>
                                         </div>
                                     </div>
                                 </div>
@@ -959,6 +958,9 @@
                         $trackingKey = ($internshipApplication ? 'internship' : 'staff').':'.$application->getKey();
                         $applicationEvents = collect($trackingEvents[$trackingKey] ?? []);
                         $statusEvents = $applicationEvents->where('event_type', 'status_changed')->values();
+                        $rejectionEvent = $statusEvents->last(fn ($event) => $event->to_status === 'rejected');
+                        $rejectedBeforeInterview = ($application->status ?: 'pending') === 'rejected'
+                            && $rejectionEvent?->from_status === 'pending';
                         $submittedEvent = $applicationEvents->firstWhere('event_type', 'application_submitted');
                         $verificationEvent = $statusEvents->first(
                             fn ($event) => in_array($event->to_status, ['in_review', 'accepted', 'rejected', 'completed'], true)
@@ -983,22 +985,26 @@
                             'pending' => ['done', 'active', 'wait', 'wait'],
                             'in_review' => ['done', 'done', 'active', 'wait'],
                             'accepted' => ['done', 'done', 'done', 'done'],
-                            'rejected' => ['done', 'done', 'done', 'done'],
+                            'rejected' => $rejectedBeforeInterview ? ['done', 'done', 'wait', 'wait'] : ['done', 'done', 'done', 'active'],
                             'completed' => ['done', 'done', 'done', 'done'],
                         ][$applicationStatus] ?? ['done', 'active', 'wait', 'wait'];
                         $stageTwo = $applicationStatus === 'pending'
                             ? ['title' => 'Verifikasi berkas', 'description' => 'Lamaran Anda menunggu pemeriksaan dokumen oleh HRD.']
-                            : ['title' => 'Verifikasi berkas', 'description' => 'Tahap pemeriksaan berkas telah diperbarui oleh HRD.'];
+                            : ['title' => 'Verifikasi berkas', 'description' => $rejectedBeforeInterview
+                                ? 'Mohon maaf, Anda tidak lolos pada tahap verifikasi berkas karena belum memenuhi persyaratan berkas.'
+                                : 'Tahap pemeriksaan berkas telah diperbarui oleh HRD.'];
                         $stageThree = match ($applicationStatus) {
                             'in_review' => ['title' => 'Seleksi Wawancara', 'description' => $application->interview_at ? 'HRD telah menentukan jadwal wawancara. Silakan konfirmasi kehadiran Anda.' : 'HRD sedang meninjau lamaran dan akan menginformasikan jadwal wawancara bila diperlukan.'],
                             'accepted' => ['title' => 'Seleksi Wawancara', 'description' => 'Tahap seleksi wawancara telah selesai ditinjau HRD.'],
-                            'rejected' => ['title' => 'Seleksi Wawancara', 'description' => 'Tahap seleksi telah diperbarui oleh HRD.'],
+                            'rejected' => ['title' => 'Seleksi Wawancara', 'description' => 'Anda telah mencapai tahap seleksi wawancara. Hasil seleksi akhir diperbarui oleh HRD.'],
                             'completed' => ['title' => 'Pelaksanaan program', 'description' => 'Program magang atau PKL telah selesai.'],
                             default => ['title' => 'Seleksi Wawancara', 'description' => 'Informasi seleksi wawancara akan diperbarui HRD pada halaman ini.'],
                         };
                         $stageFour = match ($applicationStatus) {
                             'accepted' => ['title' => 'Lamaran disetujui HRD', 'description' => 'HRD menyetujui lamaran Anda dan akan memberikan arahan tindak lanjut.'],
-                            'rejected' => ['title' => 'Hasil seleksi', 'description' => 'HRD telah memperbarui hasil seleksi lamaran Anda.'],
+                            'rejected' => $rejectedBeforeInterview
+                                ? ['title' => 'Hasil seleksi', 'description' => 'HRD telah memperbarui hasil verifikasi berkas lamaran Anda.']
+                                : ['title' => 'Tidak lolos', 'description' => 'Mohon maaf, Anda tidak lolos seleksi wawancara.'],
                             'completed' => ['title' => 'Program selesai', 'description' => 'Status penyelesaian program telah diperbarui oleh HRD.'],
                             default => ['title' => 'Hasil akhir', 'description' => 'Hasil seleksi akan diperbarui HRD setelah proses selesai.'],
                         };
@@ -1022,10 +1028,14 @@
                         }
                         unset($stage);
                         if ($applicationStatus === 'rejected') {
-                            $trackingStages[3]['status'] = 'Tidak lolos';
+                            if ($rejectedBeforeInterview) {
+                                $trackingStages[1]['status'] = 'Tidak lolos';
+                            } else {
+                                $trackingStages[3]['status'] = 'Tidak lolos';
+                            }
                         }
                         $completedTrackingStages = collect($trackingStages)->where('state', 'done')->count();
-                        $trackingProgress = (int) round($completedTrackingStages / count($trackingStages) * 100);
+                        $trackingProgress = (int) round($completedTrackingStages / 4 * 100);
                     @endphp
                     @if($internshipApplication && in_array($applicationStatus, ['accepted', 'completed'], true))
                         @php
@@ -1094,7 +1104,8 @@
                              data-tracking-type="{{ $internshipApplication ? 'internship' : 'staff' }}"
                              data-tracking-id="{{ $application->getKey() }}"
                              data-tracking-url="{{ route('karir.tracking.updates') }}"
-                             data-attendance-url="{{ route('karir.interview.confirm', ['type' => $internshipApplication ? 'internship' : 'staff', 'application' => $application->getKey()]) }}">
+                             data-attendance-url="{{ route('karir.interview.confirm', ['type' => $internshipApplication ? 'internship' : 'staff', 'application' => $application->getKey()]) }}"
+                             @if($rejectedBeforeInterview) data-rejected-before-interview="true" @endif>
                         <div class="tr-head">
                             <div class="tracker-person">
                                 <span class="ico"><i class="bi bi-person-vcard"></i></span>
@@ -1112,13 +1123,25 @@
                                 <div class="bar"><i data-tracking-progress style="width:{{ $trackingProgress }}%"></i></div>
                             </div>
                         </div>
-                        <div class="steps">
+                        <div class="tracker-rejection-message" data-rejection-notice role="status" @if(!$rejectedBeforeInterview) hidden @endif>
+                            <strong>Mohon maaf, Anda tidak lolos pada tahap wawancara karena tidak memenuhi persyaratan berkas.</strong>
+                            <span>Proses seleksi dihentikan pada tahap verifikasi berkas dan tidak dilanjutkan ke wawancara.</span>
+                        </div>
+                        <div class="steps{{ $rejectedBeforeInterview ? ' is-early-rejection' : '' }}">
                             @foreach($trackingStages as $stage)
-                                <div class="step {{ $stage['state'] }}" data-tracking-stage="{{ $loop->index }}" @if($loop->first) data-date="{{ $application->created_at->format('Y-m-d\TH:i') }}" @endif>
+                                <div class="step {{ $stage['state'] }}" data-tracking-stage="{{ $loop->index }}" @if($rejectedBeforeInterview && $loop->index > 1) hidden @endif @if($loop->first) data-date="{{ $application->created_at->format('Y-m-d\TH:i') }}" @endif>
                                     <span class="st">{{ $stage['label'] }}</span>
                                     <span class="stat" data-stage-status>{{ $stage['status'] }}</span>
                                     <b data-stage-title>{{ $stage['title'] }}</b>
                                     <span class="desc" data-stage-description>{{ $stage['description'] }}</span>
+                                    @if($applicationStatus === 'rejected' && !$rejectedBeforeInterview && $loop->index === 3)
+                                        <div class="interview-rejection-box" data-interview-rejection-box role="status">
+                                            <strong>Tidak lolos</strong>
+                                            <span>Mohon maaf, Anda tidak lolos seleksi wawancara.</span>
+                                        </div>
+                                    @else
+                                        <div class="interview-rejection-box" data-interview-rejection-box role="status" hidden></div>
+                                    @endif
                                     <div class="sched">
                                         <small data-stage-time-label>{{ ['Tanggal pengiriman', 'Pembaruan verifikasi berkas', 'Pembaruan seleksi wawancara', 'Pembaruan hasil akhir'][$loop->index] }}</small>
                                         <span class="when" data-stage-time>
@@ -1128,7 +1151,10 @@
                                             <div class="interview-schedule" data-interview-schedule @if(!$application->interview_at) hidden @endif>
                                                 <small>Jadwal wawancara</small>
                                                 <span class="when" data-interview-time>{{ $application->interview_at?->timezone('Asia/Jakarta')->format('d/m/Y, H:i').' WIB' }}</span>
-                                                <em data-interview-information>{{ $application->interview_information }}</em>
+                                                <div class="interview-location">
+                                                    <small>Tempat wawancara</small>
+                                                    <strong data-interview-information>{{ $application->interview_information ?: 'Informasi tempat wawancara belum diperbarui oleh HRD.' }}</strong>
+                                                </div>
                                                 <div class="rsvp" data-interview-rsvp @if(!$application->interview_at) hidden @endif>
                                                     <small data-interview-attendance-state>{{ $application->interview_attendance ? 'Konfirmasi Anda: '.($application->interview_attendance === 'hadir' ? 'Hadir' : 'Tidak Hadir') : 'Konfirmasi kehadiran Anda' }}</small>
                                                     <div class="rsvp-opts">
@@ -2258,7 +2284,9 @@
                     .concat(registrationFields);
             }else{
                 ['#experienceList [name$="[company]"]','#experienceList [name$="[position]"]','#experienceList [name$="[description]"]',
-                    '#educationList [name$="[institution]"]','#educationList [name$="[major]"]','#educationList [name$="[year]"]']
+                    '#educationList [name$="[level]"]','#educationList [name$="[institution]"]','#educationList [name$="[major]"]',
+                    '#educationList [name$="[status]"]','#educationList [name$="[start_year]"]','#educationList [name$="[completion_year]"]',
+                    '#educationList [name$="[gpa]"]']
                     .forEach(function(selector){
                         progressFields = progressFields.concat(Array.from(document.querySelectorAll(selector)).filter(isVisible));
                     });
@@ -2948,7 +2976,8 @@
                     ['company','Perusahaan/organisasi'],['position','Posisi'],['period','Periode'],['description','Deskripsi']
                 ]));
                 addPreviewGroup('Pendidikan', rowPreview('educationList', [
-                    ['institution','Sekolah/perguruan tinggi'],['major','Jurusan/program studi'],['year','Tahun lulus'],['gpa','IPK/nilai rata-rata']
+                    ['level','Jenjang'],['institution','Sekolah/perguruan tinggi'],['major','Jurusan/program studi'],
+                    ['status','Status pendidikan'],['start_year','Tahun masuk'],['completion_year','Tahun lulus/perkiraan lulus'],['gpa','IPK/nilai rata-rata']
                 ]));
             }
             addPreviewGroup('Keahlian', [['Keahlian relevan',fieldValue('applicationSkills')]]);
@@ -3638,7 +3667,7 @@
             pending: ['done', 'active', 'wait', 'wait'],
             in_review: ['done', 'done', 'active', 'wait'],
             accepted: ['done', 'done', 'done', 'done'],
-            rejected: ['done', 'done', 'done', 'done'],
+            rejected: ['done', 'done', 'done', 'active'],
             completed: ['done', 'done', 'done', 'done']
         };
         var formatDate = function(value){
@@ -3660,6 +3689,11 @@
         var renderTracking = function(tracker, payload){
             var status = payload.status || 'pending';
             var states = statusStates[status] || statusStates.pending;
+            var events = payload.events || [];
+            var rejectionEvent = eventAt(events, item => item.event_type === 'status_changed' && item.to_status === 'rejected', 'last');
+            var rejectedBeforeInterview = status === 'rejected' && rejectionEvent?.from_status === 'pending';
+            if(rejectedBeforeInterview) states = ['done', 'done', 'wait', 'wait'];
+            tracker.querySelector('.steps').classList.toggle('is-early-rejection', rejectedBeforeInterview);
             var statusLabel = {
                 pending: 'Menunggu verifikasi',
                 in_review: 'Sedang ditinjau HRD',
@@ -3671,27 +3705,34 @@
                 pending: ['Lamaran dikirim', 'Verifikasi berkas', 'Seleksi Wawancara', 'Hasil akhir'],
                 in_review: ['Lamaran dikirim', 'Verifikasi berkas', 'Seleksi Wawancara', 'Hasil akhir'],
                 accepted: ['Lamaran dikirim', 'Verifikasi berkas', 'Seleksi Wawancara', 'Lamaran disetujui HRD'],
-                rejected: ['Lamaran dikirim', 'Verifikasi berkas', 'Seleksi Wawancara', 'Hasil seleksi'],
+                rejected: ['Lamaran dikirim', 'Verifikasi berkas', 'Seleksi Wawancara', 'Tidak lolos'],
                 completed: ['Lamaran dikirim', 'Verifikasi berkas', 'Pelaksanaan program', 'Program selesai']
             }[status] || ['Lamaran dikirim', 'Verifikasi berkas', 'Seleksi Wawancara', 'Hasil akhir'];
             var descriptions = [
                 'Lamaran dan dokumen Anda berhasil dikirim.',
                 status === 'pending'
                     ? 'Lamaran Anda menunggu pemeriksaan dokumen oleh HRD.'
-                    : 'Tahap verifikasi berkas telah diperbarui oleh HRD.',
+                    : (rejectedBeforeInterview
+                        ? 'Mohon maaf, Anda tidak lolos pada tahap verifikasi berkas karena belum memenuhi persyaratan berkas.'
+                        : 'Tahap verifikasi berkas telah diperbarui oleh HRD.'),
                 status === 'pending'
                     ? 'Informasi seleksi wawancara akan diperbarui HRD pada halaman ini.'
-                    : (payload.interview_at
+                    : (status === 'rejected'
+                        ? 'Anda telah mencapai tahap seleksi wawancara. Hasil seleksi akhir diperbarui oleh HRD.'
+                        : (payload.interview_at
                         ? 'HRD telah menentukan jadwal wawancara. Silakan konfirmasi kehadiran Anda.'
                         : (['accepted', 'rejected', 'completed'].includes(status)
                             ? 'Tahap seleksi wawancara telah selesai ditinjau HRD.'
-                            : 'HRD sedang meninjau lamaran dan akan menginformasikan jadwal wawancara bila diperlukan.')),
+                            : 'HRD sedang meninjau lamaran dan akan menginformasikan jadwal wawancara bila diperlukan.'))),
                 status === 'accepted' ? 'HRD menyetujui lamaran Anda.' :
-                    status === 'rejected' ? 'HRD telah memperbarui hasil seleksi lamaran Anda.' :
+                    status === 'rejected'
+                        ? (rejectedBeforeInterview
+                            ? 'HRD telah memperbarui hasil verifikasi berkas lamaran Anda.'
+                            : 'Mohon maaf, Anda tidak lolos seleksi wawancara.')
+                        :
                     status === 'completed' ? 'Status penyelesaian program telah diperbarui HRD.' :
                     'Hasil seleksi akan diperbarui HRD setelah proses selesai.'
             ];
-            var events = payload.events || [];
             var submitted = eventAt(events, item => item.event_type === 'application_submitted', 'first');
             var verification = eventAt(events, item => item.event_type === 'status_changed' && ['in_review', 'accepted', 'rejected', 'completed'].includes(item.to_status), 'first') || submitted;
             var interviewEvent = eventAt(events, item => item.event_type === 'interview_scheduled', 'last');
@@ -3705,15 +3746,27 @@
             ];
             tracker.querySelectorAll('[data-tracking-stage]').forEach(function(stage){
                 var index = Number(stage.dataset.trackingStage);
-                stage.classList.remove('done', 'active', 'wait');
+                stage.hidden = rejectedBeforeInterview && index > 1;
+                stage.classList.remove('done', 'active', 'wait', 'is-interview-rejection');
                 stage.classList.add(states[index]);
-                stage.querySelector('[data-stage-status]').textContent = status === 'rejected' && index === 3
+                stage.querySelector('[data-stage-status]').textContent = status === 'rejected' && (rejectedBeforeInterview ? index === 1 : index === 3)
                     ? 'Tidak lolos'
                     : (states[index] === 'done' ? 'Selesai' : states[index] === 'active' ? 'Berlangsung' : 'Menunggu');
                 stage.querySelector('[data-stage-title]').textContent = title[index];
                 stage.querySelector('[data-stage-description]').textContent = descriptions[index];
-                stage.querySelector('[data-stage-time]').textContent = formatDate(stageTimes[index]);
+                stage.querySelector('[data-stage-time]').textContent = formatDate(rejectedBeforeInterview && index === 1
+                    ? rejectionEvent.created_at
+                    : stageTimes[index]);
+                var rejectionBox = stage.querySelector('[data-interview-rejection-box]');
+                if(rejectionBox){
+                    var showInterviewRejection = status === 'rejected' && !rejectedBeforeInterview && index === 3;
+                    rejectionBox.hidden = !showInterviewRejection;
+                    rejectionBox.innerHTML = showInterviewRejection
+                        ? '<strong>Tidak lolos</strong><span>Mohon maaf, Anda tidak lolos seleksi wawancara.</span>'
+                        : '';
+                }
             });
+            tracker.querySelector('[data-rejection-notice]').hidden = !rejectedBeforeInterview;
             tracker.querySelector('[data-application-created-at]').textContent = 'Dikirim ' + formatDate(payload.created_at);
             var completed = states.filter(state => state === 'done').length;
             var progress = Math.round(completed / states.length * 100);
@@ -3728,7 +3781,7 @@
                 rsvp.hidden = !payload.interview_at;
                 if(payload.interview_at){
                     schedule.querySelector('[data-interview-time]').textContent = formatDate(payload.interview_at);
-                    schedule.querySelector('[data-interview-information]').textContent = payload.interview_information || '';
+                    schedule.querySelector('[data-interview-information]').textContent = payload.interview_information || 'Informasi tempat wawancara belum diperbarui oleh HRD.';
                     rsvp.querySelector('[data-interview-attendance-state]').textContent = payload.interview_attendance
                         ? 'Konfirmasi Anda: ' + (payload.interview_attendance === 'hadir' ? 'Hadir' : 'Tidak Hadir')
                         : 'Konfirmasi kehadiran Anda';

@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    @vite(['resources/css/app.css'])
+    @vite(['resources/css/app.css', 'resources/js/hrd-document-preview.js'])
     <script>
         window.addEventListener('pageshow', event => {
             if (event.persisted) {
@@ -83,6 +83,7 @@
 
             <main class="hrd-content">
                 @include('hrd.dashboard')
+                @include('hrd.category-details')
                 @include('hrd.staff-applicants')
                 @include('hrd.intern-applicants')
                 @include('hrd.career-openings', ['openingType' => 'professional', 'viewId' => 'career-openings', 'heading' => 'Manajemen Lowongan Kerja'])
@@ -395,7 +396,9 @@
             const activeView = () => document.querySelector('.hrd-view.is-visible');
             const viewFilters = view => ({
                 status: view?.querySelector('select[name$="_status"]')?.value || '',
-                programType: view?.querySelector('select[name="internship_data_type"]')?.value || '',
+                programType: view?.querySelector('select[name="internship_category"]')?.value
+                    || view?.querySelector('select[name="internship_data_type"]')?.value
+                    || '',
                 documentType: view?.querySelector('select[name="document_type_filter"]')?.value || ''
             });
             const filterRows = (view, query, filters = {}) => {
@@ -410,8 +413,9 @@
                             ? 'magang'
                             : (filters.status === 'completed_pkl' ? 'pkl' : null);
                         const matchesStatus = !filters.status
+                            || (filters.status === 'completed' && row.dataset.programCompleted === 'true')
                             || (completedCategory
-                                ? rowStatus === 'completed' && row.dataset.programType === completedCategory
+                                ? (rowStatus === 'completed' || row.dataset.programCompleted === 'true') && row.dataset.programType === completedCategory
                                 : rowStatus === filters.status);
                         const matchesProgramType = !filters.programType || row.dataset.programType === filters.programType;
                         const matchesDocumentType = !filters.documentType || row.dataset.documentType === filters.documentType;
@@ -468,8 +472,25 @@
                 rejected: 'badge-rejected',
                 completed: 'badge-accepted'
             };
+            const configureStatusOptions = (currentStatus, type) => {
+                const allowedNextStatuses = {
+                    pending: ['pending', 'in_review', 'rejected'],
+                    in_review: ['in_review', 'accepted', 'rejected'],
+                    accepted: type === 'internship' ? ['accepted', 'completed'] : ['accepted'],
+                    rejected: ['rejected'],
+                    completed: ['completed']
+                }[currentStatus] || [];
+                document.getElementById('hrdStatusSelect').querySelectorAll('option').forEach(option => {
+                    option.disabled = !allowedNextStatuses.includes(option.value);
+                });
+            };
 
             const fileList = document.getElementById('hrdDetailFileList');
+            document.addEventListener('click', event => {
+                const trigger = event.target.closest('[data-open-details]');
+                if (!trigger) return;
+                trigger.closest('tr')?.querySelector('[data-detail]')?.click();
+            });
             document.addEventListener('click', event => {
                 const button = event.target.closest('[data-preview-document]');
                 if (!button) return;
@@ -477,7 +498,19 @@
                 document.getElementById('hrdDocumentPreviewTitle').textContent = button.dataset.previewLabel || 'Pratinjau berkas';
                 document.getElementById('hrdDocumentPreviewFilename').textContent = button.dataset.previewFilename || '';
                 documentPreviewStage.replaceChildren();
-                if (button.dataset.previewMimeType?.startsWith('image/')) {
+                documentPreviewStage.classList.toggle('is-docx', button.dataset.previewMimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+                if (button.dataset.previewMimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+                    documentPreviewStage.textContent = 'Memuat pratinjau DOCX…';
+                    const renderDocx = window.renderHrdDocxPreview;
+                    if (typeof renderDocx !== 'function') {
+                        documentPreviewStage.textContent = 'Fitur pratinjau DOCX belum siap. Muat ulang halaman lalu coba lagi.';
+                        documentPreviewDialog.showModal();
+                        return;
+                    }
+                    renderDocx(button.dataset.previewUrl, documentPreviewStage).catch(() => {
+                        documentPreviewStage.textContent = 'Dokumen DOCX ini tidak dapat ditampilkan. Silakan unduh berkas untuk membukanya.';
+                    });
+                } else if (button.dataset.previewMimeType?.startsWith('image/')) {
                     const image = document.createElement('img');
                     image.className = 'hrd-preview-image';
                     image.src = button.dataset.previewUrl;
@@ -495,7 +528,10 @@
                 }
                 documentPreviewDialog.showModal();
             });
-            documentPreviewDialog.addEventListener('close', () => documentPreviewStage.replaceChildren());
+            documentPreviewDialog.addEventListener('close', () => {
+                documentPreviewStage.replaceChildren();
+                documentPreviewStage.classList.remove('is-docx');
+            });
             document.addEventListener('click', event => {
                 const button = event.target.closest('[data-detail]');
                 if (!button) return;
@@ -520,9 +556,11 @@
                     completedOption.textContent = statusLabelFor('completed', registrationCategory);
                 }
                 statusSelect.value = status;
+                configureStatusOptions(status, button.dataset.type);
                 statusForm.dataset.url = button.dataset.statusUrl;
                 statusForm.dataset.trackingUrl = button.dataset.trackingUrl;
                 statusForm.dataset.registrationCategory = registrationCategory;
+                statusForm.dataset.type = button.dataset.type;
                 interviewForm.dataset.url = button.dataset.interviewUrl;
                 document.getElementById('hrdStatusError').hidden = true;
                 document.getElementById('hrdStatusError').textContent = '';
@@ -655,6 +693,7 @@
                     if (!response.ok) throw new Error('Riwayat tahapan tidak dapat dimuat.');
                     const payload = await response.json();
                     document.getElementById('hrdStatusSelect').value = payload.status || 'pending';
+                    configureStatusOptions(payload.status || 'pending', statusForm.dataset.type || 'staff');
                     if (!interviewFormDirty) {
                         interviewAtInput.value = payload.interview_at_local || '';
                         interviewInformationInput.value = payload.interview_information || '';
@@ -828,7 +867,7 @@
                 const period = Number(document.getElementById('hrdTrendPeriod').value);
                 const current = allData.slice(-period);
                 const previous = allData.slice(-period * 2, -period);
-                const series = ['staff', 'magang', 'pkl', 'unclassified'];
+                const series = ['staff', 'magang', 'pkl'];
                 const largestValue = Math.max(0, ...current.flatMap(item => series.map(key => Number(item[key] || 0))));
                 const maxValue = Math.max(4, Math.ceil(largestValue / 4) * 4);
                 const chartWidth = 700;
@@ -848,8 +887,7 @@
                 const pointIds = {
                     staff: 'hrdTrendPointStaff',
                     magang: 'hrdTrendPointMagang',
-                    pkl: 'hrdTrendPointPkl',
-                    unclassified: 'hrdTrendPointUnclassified'
+                    pkl: 'hrdTrendPointPkl'
                 };
                 series.forEach(key => {
                     const latestValue = valuesBySeries[key][valuesBySeries[key].length - 1] || 0;
@@ -884,6 +922,75 @@
 
             const dashboardView = document.getElementById('view-dashboard');
             const formatDashboardNumber = value => new Intl.NumberFormat('id-ID').format(Number(value || 0));
+            const donut = document.getElementById('hrdStatusDonut');
+            const openCategoryDetail = category => {
+                const url = new URL(donut.dataset.categoryDetailUrl, window.location.origin);
+                url.searchParams.set('view', 'category-details');
+                url.searchParams.set('category', category);
+                window.location.assign(url.toString());
+            };
+            document.addEventListener('click', event => {
+                const button = event.target.closest('[data-category-detail]');
+                if (button) openCategoryDetail(button.dataset.categoryDetail);
+            });
+            donut.addEventListener('click', event => {
+                const categoryKeys = ['staff', 'magang', 'pkl'];
+                const categoryTotals = categoryKeys.map(key => ({
+                    key,
+                    count: Number(document.querySelector(`[data-category-total="${key}"]`).textContent.replace(/[^\d]/g, ''))
+                }));
+                const total = categoryTotals.reduce((sum, category) => sum + category.count, 0);
+                if (!total) return;
+                if (event.detail === 0) {
+                    openCategoryDetail(categoryTotals.find(category => category.count > 0).key);
+                    return;
+                }
+
+                const bounds = donut.getBoundingClientRect();
+                const x = event.clientX - bounds.left - bounds.width / 2;
+                const y = event.clientY - bounds.top - bounds.height / 2;
+                const radius = Math.hypot(x, y);
+                const innerRadius = bounds.width * (132 / 180) / 2;
+                if (radius < innerRadius || radius > Math.min(bounds.width, bounds.height) / 2) return;
+
+                const angle = (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360;
+                const countAtAngle = angle / 360 * total;
+                let categoryEnd = 0;
+                const selectedCategory = categoryTotals.find(category => {
+                    categoryEnd += category.count;
+                    return countAtAngle < categoryEnd;
+                });
+                if (selectedCategory) openCategoryDetail(selectedCategory.key);
+            });
+            document.addEventListener('click', event => {
+                const button = event.target.closest('[data-category-applicants]');
+                if (!button) return;
+                const category = button.dataset.categoryApplicants;
+                const detailView = button.closest('#view-category-details');
+                if (!detailView) return;
+
+                const isStaff = category === 'staff';
+                const url = new URL(detailView.dataset.applicantsUrl, window.location.origin);
+                url.searchParams.set('view', isStaff ? 'staff-applicants' : 'intern-applicants');
+                if (!isStaff) url.searchParams.set('internship_category', category);
+                window.location.assign(url.toString());
+            });
+            document.addEventListener('click', event => {
+                const button = event.target.closest('.hrd-status-count');
+                if (!button || button.disabled) return;
+
+                const table = button.closest('[data-applicants-url]');
+                if (!table) return;
+                const category = button.dataset.category;
+                const isStaff = category === 'staff';
+                const url = new URL(table.dataset.applicantsUrl, window.location.origin);
+                url.searchParams.set('view', isStaff ? 'staff-applicants' : 'intern-applicants');
+                if (button.dataset.status) {
+                    url.searchParams.set(isStaff ? 'staff_status' : 'internship_status', button.dataset.status);
+                }
+                if (!isStaff) url.searchParams.set('internship_category', category);
+                window.location.assign(url.toString());
+            });
             const renderDashboardSnapshot = snapshot => {
                 const stats = snapshot.stats;
                 const statKeys = ['staff_total', 'staff_month', 'magang_total', 'magang_month', 'magang_completed', 'pkl_total', 'pkl_month', 'pkl_completed', 'staff_pending', 'internship_pending', 'pending', 'in_review', 'accepted', 'completed', 'rejected', 'total'];
@@ -897,32 +1004,80 @@
                     if (percentage) percentage.textContent = `${Number(stats[`${key}_percent`] || 0).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% pendaftar`;
                 });
 
-                const donut = document.getElementById('hrdStatusDonut');
-                const total = Number(stats.total || 0);
+                const categoryRows = snapshot.category_status_rows.filter(row => row.key !== 'unclassified');
+                const categoryTotal = categoryRows.reduce((sum, row) => sum + Number(row.total || 0), 0);
+                document.querySelectorAll('[data-category-chart-total]').forEach(element => {
+                    element.textContent = formatDashboardNumber(categoryTotal);
+                });
                 if (donut) {
-                    const pendingEnd = Number(stats.pending_percent || 0);
-                    const reviewEnd = pendingEnd + Number(stats.in_review_percent || 0);
-                    const acceptedEnd = reviewEnd + Number(stats.accepted_percent || 0);
-                    const completedEnd = acceptedEnd + Number(stats.completed_percent || 0);
-                    donut.style.background = total
-                        ? `conic-gradient(#b29262 0 ${pendingEnd}%, #6487ad ${pendingEnd}% ${reviewEnd}%, #76a98e ${reviewEnd}% ${acceptedEnd}%, #438d82 ${acceptedEnd}% ${completedEnd}%, #ad7373 ${completedEnd}% 100%)`
-                        : 'conic-gradient(#edf0f4 0 100%)';
+                    const categoryColors = {
+                        staff: '#557cae',
+                        magang: '#438d82',
+                        pkl: '#d49a62'
+                    };
+                    let position = 0;
+                    const segments = categoryRows.map((row, index, rows) => {
+                        const nextPosition = index === rows.length - 1
+                            ? 100
+                            : position + (categoryTotal ? Number(row.total || 0) / categoryTotal * 100 : 0);
+                        const segment = `${categoryColors[row.key]} ${position}% ${nextPosition}%`;
+                        position = nextPosition;
+                        return segment;
+                    });
+                    donut.style.background = categoryTotal
+                        ? `conic-gradient(${segments.join(', ')})`
+                        : '#edf0f4';
                 }
 
                 const statusBody = document.getElementById('hrdStatusBreakdown');
-                statusBody.replaceChildren(...snapshot.category_status_rows.map(row => {
+                const statusFields = [
+                    ['pending', 'Menunggu'],
+                    ['in_review', 'Diproses'],
+                    ['accepted', 'Diterima'],
+                    ['completed', 'Selesai'],
+                    ['rejected', 'Ditolak']
+                ];
+                statusBody.replaceChildren(...categoryRows.map(row => {
                     const tr = document.createElement('tr');
-                    [row.label, row.pending, row.in_review, row.accepted, row.completed, row.rejected, row.total].forEach((value, index) => {
+                    document.querySelectorAll(`[data-category-total="${row.key}"]`).forEach(element => {
+                        element.textContent = formatDashboardNumber(row.total);
+                    });
+                    statusFields.forEach(([status]) => {
+                        document.querySelectorAll(`[data-category-status="${row.key}-${status}"]`).forEach(element => {
+                            element.textContent = formatDashboardNumber(row[status]);
+                        });
+                    });
+                    const categoryCell = document.createElement('td');
+                    categoryCell.textContent = row.label;
+                    tr.appendChild(categoryCell);
+                    statusFields.forEach(([status, label]) => {
                         const cell = document.createElement('td');
-                        if (index === 6) {
-                            const strong = document.createElement('strong');
-                            strong.textContent = formatDashboardNumber(value);
-                            cell.appendChild(strong);
-                        } else {
-                            cell.textContent = index === 0 ? value : formatDashboardNumber(value);
-                        }
+                        const count = Number(row[status] || 0);
+                        const button = document.createElement('button');
+                        button.className = 'hrd-status-count';
+                        button.type = 'button';
+                        button.dataset.category = row.key;
+                        button.dataset.status = status;
+                        button.disabled = count === 0;
+                        button.setAttribute('aria-label', `Lihat pendaftar ${row.label} dengan status ${label}: ${formatDashboardNumber(count)}`);
+                        button.textContent = formatDashboardNumber(count);
+                        cell.appendChild(button);
                         tr.appendChild(cell);
                     });
+
+                    const totalCell = document.createElement('td');
+                    const totalButton = document.createElement('button');
+                    const total = Number(row.total || 0);
+                    totalButton.className = 'hrd-status-count hrd-status-count--total';
+                    totalButton.type = 'button';
+                    totalButton.dataset.category = row.key;
+                    totalButton.disabled = total === 0;
+                    totalButton.setAttribute('aria-label', `Lihat semua pendaftar kategori ${row.label}: ${formatDashboardNumber(total)}`);
+                    const totalValue = document.createElement('strong');
+                    totalValue.textContent = formatDashboardNumber(total);
+                    totalButton.appendChild(totalValue);
+                    totalCell.appendChild(totalButton);
+                    tr.appendChild(totalCell);
                     return tr;
                 }));
 
@@ -933,6 +1088,7 @@
                     tr.dataset.position = application.position;
                     tr.dataset.period = application.period;
                     tr.dataset.status = application.status;
+                    tr.dataset.programCompleted = application.program_completed ? 'true' : 'false';
 
                     const personCell = document.createElement('td');
                     const person = document.createElement('div');
@@ -950,8 +1106,13 @@
                         avatar.textContent = application.initials;
                     }
                     const identity = document.createElement('span');
-                    const name = document.createElement('strong');
-                    name.textContent = application.name;
+                    const name = document.createElement('button');
+                    name.className = 'hrd-person-name';
+                    name.type = 'button';
+                    name.dataset.openDetails = '';
+                    const nameText = document.createElement('strong');
+                    nameText.textContent = application.name;
+                    name.appendChild(nameText);
                     const email = document.createElement('small');
                     email.textContent = application.email;
                     identity.append(name, email);

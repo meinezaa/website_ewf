@@ -57,6 +57,8 @@ class HrdDashboardController extends Controller
             'staff_status' => ['nullable', Rule::in(['pending', 'in_review', 'accepted', 'rejected'])],
             'internship_q' => ['nullable', 'string', 'max:100'],
             'internship_status' => ['nullable', Rule::in(['pending', 'in_review', 'accepted', 'rejected', 'completed', 'completed_magang', 'completed_pkl'])],
+            'category' => ['nullable', Rule::in(['staff', 'magang', 'pkl'])],
+            'internship_category' => ['nullable', Rule::in(['magang', 'pkl'])],
             'staff_data_q' => ['nullable', 'string', 'max:100'],
             'internship_data_q' => ['nullable', 'string', 'max:100'],
             'internship_data_type' => ['nullable', Rule::in(['magang', 'pkl'])],
@@ -311,19 +313,23 @@ class HrdDashboardController extends Controller
         $validated = $request->validate([
             'status' => ['required', 'string', Rule::in($allowedStatuses)],
         ]);
-        $model = $this->applicationQuery($type)->findOrFail($application);
-        $previousStatus = (string) ($model->status ?: 'pending');
-        if (
-            $type === 'internship'
-            && $validated['status'] === 'completed'
-            && ! in_array($model->status, ['accepted', 'completed'], true)
-        ) {
-            throw ValidationException::withMessages([
-                'status' => 'Peserta harus berstatus diterima sebelum program dapat ditandai selesai.',
-            ]);
-        }
+        $model = DB::transaction(function () use ($application, $validated, $request, $type): Model {
+            $model = $this->applicationQuery($type)->lockForUpdate()->findOrFail($application);
+            $previousStatus = (string) ($model->status ?: 'pending');
+            $allowedNextStatuses = match ($previousStatus) {
+                'pending' => ['pending', 'in_review', 'rejected'],
+                'in_review' => ['in_review', 'accepted', 'rejected'],
+                'accepted' => $type === 'internship' ? ['accepted', 'completed'] : ['accepted'],
+                'rejected' => ['rejected'],
+                'completed' => ['completed'],
+                default => [],
+            };
+            if (! in_array($validated['status'], $allowedNextStatuses, true)) {
+                throw ValidationException::withMessages([
+                    'status' => 'Tahap seleksi tidak dapat dimundurkan atau dilewati. Lanjutkan ke tahap berikutnya dari status saat ini.',
+                ]);
+            }
 
-        DB::transaction(function () use ($model, $validated, $request, $type, $previousStatus): void {
             $model->status = $validated['status'];
             if (Schema::hasColumn($model->getTable(), 'reviewed_by')) {
                 $model->reviewed_by = $request->user()->getKey();
@@ -343,6 +349,7 @@ class HrdDashboardController extends Controller
                 $request,
                 sprintf('Status pendaftaran %s #%d diperbarui menjadi %s.', $type, $model->getKey(), $validated['status'])
             );
+            return $model;
         });
 
         return response()->json([
@@ -505,8 +512,8 @@ class HrdDashboardController extends Controller
     public function previewApplicationDocument(string $type, int $application, string $document): StreamedResponse
     {
         $path = $this->applicationDocumentPath($type, $application, $document);
-        $mimeType = Storage::disk('private')->mimeType($path);
-        abort_unless(in_array($mimeType, self::PREVIEWABLE_DOCUMENT_MIME_TYPES, true), 415);
+        $mimeType = $this->previewMimeType($path);
+        abort_unless($mimeType !== null, 415);
 
         return Storage::disk('private')->response(
             $path,
@@ -1028,11 +1035,33 @@ class HrdDashboardController extends Controller
             'completed_pkl' => 'pkl',
             default => null,
         };
-        if ($type === 'internship' && $completedCategory !== null) {
-            $query->where('status', 'completed');
-            $this->constrainInternshipCategory($query, $completedCategory);
+        if ($type === 'internship' && (($prefix === 'internship' && $status === 'completed') || $completedCategory !== null)) {
+            $query->where(function (Builder $statusQuery): void {
+                $statusQuery->where('status', 'completed')
+                    ->orWhere(function (Builder $acceptedQuery): void {
+                        $acceptedQuery->where('status', 'accepted')
+                            ->whereNotNull('end_date')
+                            ->whereDate('end_date', '<', now()->toDateString());
+                    });
+            });
+            if ($completedCategory !== null) {
+                $this->constrainInternshipCategory($query, $completedCategory);
+            }
+        } elseif ($type === 'internship' && $prefix === 'internship' && $status === 'accepted') {
+            $query->where('status', 'accepted')
+                ->where(function (Builder $acceptedQuery): void {
+                    $acceptedQuery->whereNull('end_date')
+                        ->orWhereDate('end_date', '>=', now()->toDateString());
+                });
         } elseif (is_string($status) && in_array($status, $allowedStatuses, true)) {
             $query->where('status', $status);
+        }
+
+        if ($prefix === 'internship' && $completedCategory === null) {
+            $category = $request->query('internship_category');
+            if (in_array($category, ['magang', 'pkl'], true)) {
+                $this->constrainInternshipCategory($query, $category);
+            }
         }
 
         if ($prefix === 'internship_data') {
@@ -1060,6 +1089,19 @@ class HrdDashboardController extends Controller
 
     private function constrainInternshipCategory(Builder $query, string $category): Builder
     {
+        if ($category === 'unclassified') {
+            $knownTypes = array_merge(self::MAGANG_REGISTRATION_TYPES, self::PKL_REGISTRATION_TYPES);
+
+            return $query->where(function (Builder $categoryQuery) use ($knownTypes): void {
+                $categoryQuery->whereNull('registration_type')
+                    ->orWhereRaw("TRIM(registration_type) = ''")
+                    ->orWhereRaw(
+                        'LOWER(TRIM(registration_type)) NOT IN ('.implode(',', array_fill(0, count($knownTypes), '?')).')',
+                        $knownTypes
+                    );
+            });
+        }
+
         $registrationTypes = match ($category) {
             'magang' => self::MAGANG_REGISTRATION_TYPES,
             'pkl' => self::PKL_REGISTRATION_TYPES,
@@ -1170,6 +1212,9 @@ class HrdDashboardController extends Controller
         $registrationCategory = $isInternship
             ? $this->internshipCategoryKey($application->registration_type)
             : 'staff';
+        $programCompleted = $isInternship
+            && $application instanceof InternshipRegistration
+            && $application->isProgramCompleted();
         $typeLabel = $isInternship
             ? match ($registrationCategory) {
                 'magang' => 'Magang',
@@ -1197,6 +1242,7 @@ class HrdDashboardController extends Controller
             'joined' => $createdAt ? $createdAt->translatedFormat('d M Y') : 'Belum dicantumkan',
             'created_at_sort' => $createdAt?->timestamp ?? 0,
             'status' => $status,
+            'program_completed' => $programCompleted,
             'status_label' => $statusLabel,
             'status_class' => $this->statusClass($status),
             'initials' => collect(preg_split('/\s+/', trim((string) $application->full_name)) ?: [])
@@ -1316,8 +1362,8 @@ class HrdDashboardController extends Controller
         Model $application,
         string $document
     ): ?array {
-        $mimeType = Storage::disk('private')->mimeType($path);
-        if (! in_array($mimeType, self::PREVIEWABLE_DOCUMENT_MIME_TYPES, true)) {
+        $mimeType = $this->previewMimeType($path);
+        if ($mimeType === null) {
             return null;
         }
 
@@ -1325,6 +1371,32 @@ class HrdDashboardController extends Controller
             'url' => route('hrd.application.document.preview', [$type, $application->getKey(), $document]),
             'mime_type' => $mimeType,
         ];
+    }
+
+    private function previewMimeType(string $path): ?string
+    {
+        if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'docx') {
+            return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        }
+
+        $disk = Storage::disk('private');
+        $mimeType = $disk->mimeType($path);
+        if (in_array($mimeType, self::PREVIEWABLE_DOCUMENT_MIME_TYPES, true)) {
+            return $mimeType;
+        }
+
+        $stream = $disk->readStream($path);
+        if (! is_resource($stream)) {
+            return null;
+        }
+
+        try {
+            return str_starts_with((string) fread($stream, 5), '%PDF-')
+                ? 'application/pdf'
+                : null;
+        } finally {
+            fclose($stream);
+        }
     }
 
     private function privateFileExists(mixed $path): bool

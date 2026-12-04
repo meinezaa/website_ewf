@@ -22,3 +22,7 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+# Database backup - jangan push ke GitHub
+/website_ewf_backup_*.sql
+# File cadangan migration
+*.bak

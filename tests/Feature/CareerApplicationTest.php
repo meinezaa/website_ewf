@@ -19,6 +19,33 @@ class CareerApplicationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_rejected_after_interview_shows_interview_rejection_message_at_stage_four(): void
+    {
+        $applicant = $this->applicant();
+        $application = StaffRegistration::create([
+            'applicant_id' => $applicant->getKey(),
+            'full_name' => $applicant->name,
+            'email' => $applicant->email,
+            'phone' => '+628123456789',
+            'job_id' => 'professional-0',
+            'status' => 'rejected',
+        ]);
+        $application->trackingEvents()->create([
+            'application_type' => 'staff',
+            'event_type' => 'status_changed',
+            'from_status' => 'in_review',
+            'to_status' => 'rejected',
+        ]);
+
+        $this->actingAs($applicant)
+            ->get(route('karir'))
+            ->assertOk()
+            ->assertSeeText('Tidak lolos')
+            ->assertSeeText('Mohon maaf, Anda tidak lolos seleksi wawancara.')
+            ->assertSee('interview-rejection-box', false)
+            ->assertDontSeeText('HRD telah memperbarui hasil seleksi lamaran Anda.');
+    }
+
     public function test_career_applications_table_is_not_present_after_migrations(): void
     {
         $this->assertFalse(Schema::hasTable('career_applications'));
