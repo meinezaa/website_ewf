@@ -38,7 +38,7 @@
             <label>Nama lengkap<input name="name" type="text" value="{{ old('name', $hrdUser->name) }}" required maxlength="150"></label>
             <label>Email<input name="email" type="email" value="{{ old('email', $hrdUser->email) }}" required maxlength="255"></label>
             <label>Nomor telepon<input name="phone" type="tel" value="{{ $hrdUser->phone ?? '' }}" placeholder="+62 8xx xxxx xxxx"></label>
-            <label>Departemen<input name="department" type="text" value="{{ old('department', $hrdUser->department ?? 'HRD') }}" maxlength="100"></label>
+            <label>Departemen<input type="text" value="{{ $hrdUser->department ?? 'HRD' }}" disabled></label>
             <div class="hrd-profile-form-actions">
                 <button class="hrd-button hrd-button--logout" type="submit" form="hrdProfileLogoutForm"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Keluar akun</button>
                 <button class="hrd-button hrd-button--primary" type="submit">Simpan perubahan</button>

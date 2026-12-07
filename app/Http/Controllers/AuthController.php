@@ -209,10 +209,7 @@ class AuthController extends Controller
                 ];
 
                 if ($user?->trashed()) {
-                    $user->restore();
-                    $user->fill($accountAttributes)->save();
-
-                    return $user;
+                    $user->forceDelete();
                 }
 
                 return User::create($accountAttributes);

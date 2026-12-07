@@ -15,6 +15,10 @@
 
 @include('user.partials.header')
 
+@if(session('account_deleted'))
+  <p role="status">Akun Anda berhasil dihapus. Silakan daftar kembali jika ingin menggunakan layanan.</p>
+@endif
+
 <!-- HERO -->
 <section class="hero" id="beranda">
   <div class="container">

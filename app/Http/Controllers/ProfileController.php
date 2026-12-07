@@ -41,7 +41,7 @@ class ProfileController extends Controller
             'name' => ['required', 'string', 'min:3', 'max:150'],
             'email' => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($request->user()->getKey())],
             'phone' => ['nullable', 'string', 'max:40'],
-            'department' => [$isHrd ? 'nullable' : 'prohibited', 'string', 'max:100'],
+            'department' => ['prohibited'],
             'gender' => ['nullable', 'in:perempuan,laki-laki'],
             'location' => ['nullable', 'string', 'max:150'],
         ]);
@@ -177,7 +177,12 @@ class ProfileController extends Controller
                 ->where('applicant_id', $user->getKey())
                 ->orWhere('email', $email)
                 ->delete();
-            $user->forceDelete();
+            $deletedUsers = DB::table('users')
+                ->where('id', $user->getKey())
+                ->delete();
+            if ($deletedUsers !== 1) {
+                throw new RuntimeException('Akun gagal dihapus secara permanen.');
+            }
         });
 
         Auth::logout();

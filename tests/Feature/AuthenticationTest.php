@@ -99,6 +99,36 @@ class AuthenticationTest extends TestCase
         $this->assertDatabaseCount('users', 1);
     }
 
+    public function test_reregistering_a_soft_deleted_account_replaces_it_with_a_new_account(): void
+    {
+        $user = $this->createUser([
+            'name' => 'Former Candidate',
+            'email' => 'former@example.test',
+            'phone' => '+628123456789',
+            'password' => 'Password123',
+        ]);
+        $deletedUserId = $user->getKey();
+        $user->delete();
+
+        $this->post(route('login.store'), [
+            'email' => 'former@example.test',
+            'password' => 'Password123',
+        ])->assertSessionHasErrors('email');
+
+        $this->post(route('daftar.store'), [
+            'name' => 'Former Candidate',
+            'email' => 'former@example.test',
+            'phone' => '+628123456789',
+            'password' => 'Password123',
+            'password_confirmation' => 'Password123',
+        ])->assertRedirect(route('profile'));
+
+        $this->assertDatabaseMissing('users', ['id' => $deletedUserId]);
+        $newUser = User::query()->where('email', 'former@example.test')->firstOrFail();
+        $this->assertNotSame($deletedUserId, $newUser->getKey());
+        $this->assertAuthenticatedAs($newUser);
+    }
+
     public function test_registration_displays_an_indonesian_password_confirmation_error(): void
     {
         $response = $this->from(route('daftar'))->post(route('daftar.store'), [
@@ -696,6 +726,7 @@ class AuthenticationTest extends TestCase
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
         ])->assertRedirect(route('profile'));
+        $this->assertDatabaseMissing('users', ['id' => $staffUser->id]);
         $this->assertDatabaseHas('users', [
             'email' => 'staff@example.test',
             'deleted_at' => null,
@@ -813,6 +844,16 @@ class AuthenticationTest extends TestCase
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
         ])->assertRedirect(route('profile'));
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertNotSame(
+            $user->id,
+            User::query()->where('email', $user->email)->value('id')
+        );
+        $this->assertDatabaseHas('users', [
+            'email' => $user->email,
+            'deleted_at' => null,
+            'status' => 'active',
+        ]);
     }
 
     public function test_account_deletion_removes_the_profile_cover_photo(): void

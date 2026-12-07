@@ -869,14 +869,14 @@ class HrdDashboardTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_hrd_preview_does_not_render_unsupported_document_types_inline(): void
+    public function test_hrd_preview_does_not_render_legacy_word_documents_inline(): void
     {
         Storage::fake('private');
-        $path = 'career-applications/EWF-APP-TEST000004/cv/cv.docx';
+        $path = 'career-applications/EWF-APP-TEST000004/cv/cv.doc';
         Storage::disk('private')->put($path, 'not a browser-previewable document');
         $application = StaffRegistration::query()->create([
             'full_name' => 'Nadia Dokumen',
-            'email' => 'nadia.docx@example.test',
+            'email' => 'nadia.doc@example.test',
             'phone' => '+628123456789',
             'status' => 'pending',
             'reference' => 'EWF-APP-TEST000004',
@@ -1023,12 +1023,12 @@ class HrdDashboardTest extends TestCase
     public function test_hrd_can_save_profile_changes_to_the_server(): void
     {
         $user = $this->createUser('HRD');
+        $user->update(['department' => 'HRD']);
 
         $this->actingAs($user)->put(route('profile.update'), [
             'name' => 'Nadia Aulia HRD',
             'email' => $user->email,
             'phone' => '+628123456789',
-            'department' => 'Human Resources',
         ])->assertRedirect(route('hrd.dashboard'))
             ->assertSessionHas('profile_updated', true);
 
@@ -1037,8 +1037,24 @@ class HrdDashboardTest extends TestCase
             'name' => 'Nadia Aulia HRD',
             'email' => $user->email,
             'phone' => '+628123456789',
-            'department' => 'Human Resources',
+            'department' => 'HRD',
         ]);
+
+        $this->from(route('hrd.dashboard'))->put(route('profile.update'), [
+            'name' => 'Nadia Aulia HRD',
+            'email' => $user->email,
+            'phone' => '+628123456789',
+            'department' => 'Administrator',
+        ])->assertSessionHasErrors('department');
+
+        $this->assertDatabaseHas('users', [
+            'id' => $user->getKey(),
+            'department' => 'HRD',
+        ]);
+        $this->get(route('hrd.dashboard'))
+            ->assertOk()
+            ->assertSee('value="HRD" disabled', false)
+            ->assertDontSee('name="department"', false);
     }
 
     public function test_hrd_can_upload_a_profile_photo_and_see_it_across_the_dashboard(): void
